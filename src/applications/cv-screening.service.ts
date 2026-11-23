@@ -12,6 +12,7 @@ import { AiService } from '../ai/ai.service';
 import { generateWithSchemaRepair } from '../ai/schema-repair';
 import { CommunicationsService } from '../communications/communications.service';
 import { CvSegment } from './application-policy';
+import { cvProcessEnvironment } from './cv-process-environment';
 import { CvStorage } from './cv-storage';
 
 export const screeningCategories = ['content', 'layout', 'presentation', 'readability'] as const;
@@ -149,7 +150,12 @@ export class CvScreeningService {
       const input = join(directory, 'cv.docx');
       const outputPath = join(directory, 'cv.pdf');
       await writeFile(input, source, { flag: 'wx', mode: 0o600 });
-      await runFile(converter, [`-env:UserInstallation=${pathToFileURL(join(directory, 'profile')).href}`, '--headless', '--convert-to', 'pdf', '--outdir', directory, input], { timeout: 20000, windowsHide: true, maxBuffer: 16000 });
+      await runFile(converter, [`-env:UserInstallation=${pathToFileURL(join(directory, 'profile')).href}`, '--headless', '--convert-to', 'pdf', '--outdir', directory, input], {
+        env: cvProcessEnvironment(process.env, directory),
+        timeout: 20000,
+        windowsHide: true,
+        maxBuffer: 16000,
+      });
       if ((await stat(outputPath)).size > 5 * 1024 * 1024) throw new BadRequestException('PDF chuyển đổi vượt giới hạn.');
       return await readFile(outputPath);
     } finally {

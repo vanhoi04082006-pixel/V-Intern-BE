@@ -16,6 +16,7 @@ import {
 } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import type { CvSegment } from "./application-policy";
+import { cvProcessEnvironment } from "./cv-process-environment";
 const MIME = {
   pdf: "application/pdf",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -62,7 +63,11 @@ export class CvStorage {
               "--max-old-space-size=128",
               join(global.process.cwd(), "scripts", "extract-cv.cjs"),
             ],
-            { stdio: ["pipe", "pipe", "pipe"], windowsHide: true },
+            {
+              env: cvProcessEnvironment(global.process.env),
+              stdio: ["pipe", "pipe", "pipe"],
+              windowsHide: true,
+            },
           );
           let result = "",
             settled = false;
@@ -84,8 +89,9 @@ export class CvStorage {
           process.on("error", fail);
           process.stdin.on("error", fail);
           process.stderr.on("data", () => undefined);
-          process.stdout.on("data", (bytes) => {
-            result += bytes.toString();
+          process.stdout.setEncoding("utf8");
+          process.stdout.on("data", (chunk: string) => {
+            result += chunk;
             if (Buffer.byteLength(result) > 512000) fail();
           });
           process.on("close", (code) => {
