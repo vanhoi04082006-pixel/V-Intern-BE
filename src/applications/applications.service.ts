@@ -232,6 +232,7 @@ export class ApplicationsService {
       );
   }
   async view(app: CandidateApplication) {
+    const [round] = await this.db.query("SELECT name FROM recruitment_rounds WHERE id=@0", [app.roundId]);
     const timeline = await this.db.query(
       "SELECT kind,message,createdAt FROM application_events WHERE applicationId=@0 ORDER BY createdAt,id",
       [app.id],
@@ -247,6 +248,8 @@ export class ApplicationsService {
     return {
       id: app.id,
       fullName: app.fullName,
+      roundId: app.roundId,
+      roundName: round?.name ?? null,
       status: app.status,
       matchedRole: app.matchedRole,
       revision: app.revision,
