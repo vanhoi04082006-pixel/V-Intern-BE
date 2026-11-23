@@ -1,3 +1,4 @@
+import { OrientationController } from './orientation.controller';
 import { InterviewConversationService } from './interview-conversation.service';
 import { CareerRolesModule } from '../career-roles/career-roles.module';
 import { InterviewFollowUpService } from './interview-follow-up.service';
@@ -49,7 +50,7 @@ import { InterviewAdmissionsService } from './interview-admissions.service';
       NotificationPreference,
     ]),
   ],
-  controllers: [RecruitmentController, QuestionBankController],
+  controllers: [RecruitmentController, QuestionBankController, OrientationController],
   providers: [QuestionBankService, InterviewFollowUpService, InterviewConversationService, RecruitmentService, InterviewService, RecruitmentEvaluationService, RecruitmentRateLimitGuard, InterviewAdmissionsService],
   exports: [RecruitmentService, InterviewService],
 })

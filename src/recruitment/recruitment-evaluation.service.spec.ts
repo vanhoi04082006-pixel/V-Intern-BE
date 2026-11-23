@@ -51,7 +51,7 @@ describe("chat evaluation evidence", () => {
       transaction: async (work: (em: unknown) => Promise<unknown>) =>
         work({ getRepository: repo, save: async () => session }),
       getRepository: repo,
-      query: jest.fn(async () => turns),
+      query: jest.fn(async (sql: string) => sql.includes("interview_conversation_turns") ? turns : []),
     };
     const ai = {
       generateStructuredWithRun: jest.fn(async () => ({
@@ -91,7 +91,7 @@ describe("chat evaluation evidence", () => {
         promptVersion: string;
       },
     ];
-    expect(call[0].promptVersion).toBe("recruitment-evaluation-v5");
+    expect(call[0].promptVersion).toBe("recruitment-evaluation-v6");
     expect(call[0].request.input.careerCatalog).toEqual([{ code: 'data_analyst', label: 'Data Analyst', requiredSkills: ['SQL'], version: 7 }]);
     expect(call[0].request.input.questions).toHaveLength(10);
     expect(call[0].request.input.questions[0]).toMatchObject({

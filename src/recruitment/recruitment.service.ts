@@ -286,6 +286,7 @@ export class RecruitmentService {
     if (q.status) clauses.push(`p.status = ${param(q.status)}`);
     if (q.eligibility === 'available') {
       clauses.push(`p.status = 'passed'`);
+      clauses.push(`p.orientationPending = 0`);
       clauses.push(`a.id IS NULL`);
     }
     const where = `WHERE ${clauses.join(' AND ')}`;

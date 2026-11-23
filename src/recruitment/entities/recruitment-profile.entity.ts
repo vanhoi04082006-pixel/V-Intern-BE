@@ -39,6 +39,12 @@ export class RecruitmentProfile {
   @Column({ type: 'datetime2', name: 'recruitedAt', nullable: true })
   recruitedAt!: Date | null;
 
+  @Column({ type: 'bit', name: 'orientationPending', default: false })
+  orientationPending!: boolean;
+
+  @Column({ type: 'int', name: 'orientationVersion', nullable: true })
+  orientationVersion!: number | null;
+
   @CreateDateColumn({ type: 'datetime2', name: 'createdAt' })
   createdAt!: Date;
 

@@ -190,8 +190,8 @@ export class InterviewAdmissionsService
     const b = entry?.booking;
     if (!entry || !b) return;
     await em.query(
-      `INSERT INTO interview_admissions(bookingId,bookingVersion,applicationId,userId,slotId,roleCode,startsAt,endsAt,sessionId,startedAt)
-      VALUES(@0,@1,@2,@3,@4,@5,@6,@7,@8,@9)`,
+      `INSERT INTO interview_admissions(bookingId,bookingVersion,applicationId,userId,slotId,roleCode,startsAt,endsAt,sessionId,startedAt,cvRevision,cvFileId,cvFileFormat,cvFactsJson)
+      SELECT @0,@1,@2,@3,@4,@5,@6,@7,@8,@9,revision,fileId,fileFormat,factsJson FROM cv_applications WHERE id=@2`,
       [
         b.id,
         b.version,

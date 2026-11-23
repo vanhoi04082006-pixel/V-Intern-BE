@@ -11,7 +11,7 @@
 | SQL | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `DB_ENCRYPT`, `DB_TRUST_SERVER_CERTIFICATE` | Mọi chức năng có dữ liệu |
 | File DB | `DB_FILES_ROOT` | Tạo DB mới trên SQL Server local |
 | Auth | `JWT_SECRET`, `JWT_EXPIRES_IN`, `REFRESH_TOKEN_TTL_DAYS` | Đăng nhập/phiên |
-| Đăng ký | `AUTH_PUBLIC_REGISTRATION`, `THROTTLE_REGISTER_PER_MIN` | Mở/đóng đăng ký sinh viên |
+| Sàng lọc CV | `CV_DOCX_CONVERTER` | Đường dẫn đến LibreOffice để chấm bố cục DOCX |
 | Rate limit | `THROTTLE_*` | Bảo vệ endpoint |
 | Tuyển dụng | `RECRUITMENT_INTERVIEW_DURATION_MINUTES`, `RECRUITMENT_MAX_ATTEMPTS`, `RECRUITMENT_RETAKE_COOLDOWN_HOURS` | Bài phỏng vấn |
 | AI | `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_TIMEOUT_MS`, `AI_MAX_RETRIES` | Hội thoại, chấm, gợi ý |
@@ -97,6 +97,8 @@ Không dùng giá trị mẫu/`changeme` cho JWT hoặc mật khẩu. Thiếu c�
 
 - `SMTP_DEV_ALLOW_PLAIN` chỉ dùng local; không bật ở môi trường chia sẻ.
 - `CV_STORAGE_DIR` phải nằm trong workspace và có quyền đọc/ghi phù hợp.
+- Giữ thư mục CV trên vùng lưu trữ riêng và bền vững khi triển khai bằng container. Compose có volume cho đường dẫn mặc định `/app/.runtime/cv`. Nếu máy chủ đã dùng `CV_STORAGE_DIR` khác, giữ mount hiện tại và xác minh các tệp cũ sau triển khai. Bản CV gắn với lượt phỏng vấn được giữ để giảng viên xem theo phạm vi phân công. Thời hạn lưu cần áp dụng theo chính sách đơn vị trước khi bật trên hồ sơ thật.
+- Công bố quy chuẩn trong trang chi tiết đợt tuyển để bật chấm chất lượng. Chạy **Chấm thử** với CV PDF và DOCX trên từng môi trường. Docker mang sẵn LibreOffice. Với tiến trình chạy trực tiếp, đặt `CV_DOCX_CONVERTER` trỏ tới executable `soffice` trong công cụ được cài cho dự án.
 - Worker mail/application có thể tắt độc lập; kiểm tra trạng thái trước khi kết luận email đã gửi.
 
 ## 4. Thứ tự ưu tiên

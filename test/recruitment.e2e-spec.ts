@@ -574,7 +574,7 @@ describe('Phase 4 recruitment + AI interview e2e (spec 64-69)', () => {
     expect(Number(submit.body.result.overallScore)).toBe(81.1);
     // Backend decision IGNORED the provider's passed:false
     expect(submit.body.result.decision).toBe('passed');
-    expect(submit.body.result.promptVersion).toBe('recruitment-evaluation-v5');
+    expect(submit.body.result.promptVersion).toBe('recruitment-evaluation-v6');
 
     // persisted + reloadable (spec 34)
     const result = await request(apiBase()).get('/api/v1/recruitment/me/result').set('Authorization', `Bearer ${i1}`);
@@ -657,13 +657,19 @@ describe('Phase 4 recruitment + AI interview e2e (spec 64-69)', () => {
       });
     expect(projectRes.status).toBe(201);
     const projectId = projectRes.body.id as string;
+    const assignment = { internId: uid, projectId, sessionId: sessionId2 };
+    await request(apiBase()).post('/api/v1/assignments').set('Authorization', `Bearer ${admin}`).send(assignment).expect(409);
+    const orientation = await request(apiBase()).get('/api/v1/orientation/me').set('Authorization', `Bearer ${i1}`).expect(200);
+    const [orientationVersion] = await query('SELECT questions FROM orientation_versions WHERE version = ?', [orientation.body.version]);
+    const answers = (JSON.parse(String(orientationVersion.questions)) as Array<{ answer: number }>).map(item => item.answer);
+    await request(apiBase()).post('/api/v1/orientation/me').set('Authorization', `Bearer ${i1}`).send({ version: orientation.body.version, acknowledged: true, answers }).expect(201);
     // Ownership note: the session/project above were created by admin, so the
     // assignment itself runs as admin (ownership paths are covered in
     // instructor-ownership.e2e-spec.ts, not in this lifecycle spec).
     const assign = await request(apiBase())
       .post('/api/v1/assignments')
       .set('Authorization', `Bearer ${admin}`)
-      .send({ internId: uid, projectId, sessionId: sessionId2 });
+      .send(assignment);
     expect(assign.status).toBe(201);
     const wsActive = await request(apiBase()).get('/api/v1/intern/me/workspace').set('Authorization', `Bearer ${i1}`);
     expect(wsActive.body.status).toBe('active');
@@ -671,7 +677,7 @@ describe('Phase 4 recruitment + AI interview e2e (spec 64-69)', () => {
   });
 
   // ── FAIL FLOW (spec 66) ──────────────────────────────────────────────────
-  it('GUIDANCE flow: 58/72 → 62.2 → answer-backed alternative role, no placement eligibility', async () => {
+  it('GUIDANCE flow: 58/72 → 62.2, missing CV evidence, no placement eligibility', async () => {
     // i2's session from the ownership test is STILL ACTIVE — reuse it
     // (a second start would 409 INTERVIEW_ALREADY_IN_PROGRESS).
     const meI2 = await request(apiBase()).get('/api/v1/recruitment/me').set('Authorization', `Bearer ${i2}`);
@@ -685,8 +691,8 @@ describe('Phase 4 recruitment + AI interview e2e (spec 64-69)', () => {
       .set('Authorization', `Bearer ${i2}`);
     expect(submit.status).toBe(200);
     expect(Number(submit.body.result.overallScore)).toBe(62.2);
-    expect(submit.body.result.recommendedRole).toBe('qa');
-    expect(submit.body.result.feedback).toContain('Câu hỏi 1');
+    expect(submit.body.result.recommendedRole).toBeNull();
+    expect(submit.body.result.feedback).toContain('Chưa có bằng chứng CV');
     expect(submit.body.result.decision).toBe('failed');
 
     const ws = await request(apiBase()).get('/api/v1/intern/me/workspace').set('Authorization', `Bearer ${i2}`);

@@ -1,13 +1,37 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { RecruitmentResult } from '../recruitment/entities/recruitment-result.entity';
 import { toResultResponse } from '../recruitment/recruitment.service';
 import { PerformanceDirectoryQueryDto } from './performance-query.dto';
 import { PerformanceService } from './performance.service';
+import { CvStorage } from '../applications/cv-storage';
 
 @Injectable()
 export class StudentDetailService {
-  constructor(private readonly db: DataSource, private readonly performance: PerformanceService) {}
+  constructor(private readonly db: DataSource, private readonly performance: PerformanceService, @Optional() private readonly cvStorage?: CvStorage) {}
+
+  private async cvMetadata(target: string) {
+    const [row] = await this.db.query(`SELECT TOP(1) COALESCE(ia.cvFileId,a.fileId) fileId,COALESCE(ia.cvFileFormat,a.fileFormat) format,
+      COALESCE(ia.cvRevision,a.revision) revision, ia.roleCode, rr.name roundName,a.createdAt
+      FROM interview_admissions ia JOIN cv_applications a ON a.id=ia.applicationId JOIN recruitment_rounds rr ON rr.id=a.roundId
+      JOIN recruitment_results r ON r.sessionId=ia.sessionId AND r.decision='passed' WHERE ia.userId=@0 AND a.userId=@0
+      ORDER BY r.evaluatedAt DESC,r.id DESC`, [target]);
+    return row?.fileId && ['docx', 'pdf'].includes(row.format) ? row as { fileId: string; format: 'docx' | 'pdf'; revision: number; roleCode: string; roundName: string; createdAt: Date } : null;
+  }
+
+  async cv(principal: { userId: string; isAdmin: boolean }, target: string) {
+    await this.performance.getInternMetrics(principal, target, {});
+    const cv = await this.cvMetadata(target);
+    if (!cv || !this.cvStorage) throw new NotFoundException('Hồ sơ chưa có CV hoặc tệp đã hết hạn lưu.');
+    let bytes: Buffer;
+    try { bytes = await this.cvStorage.read(cv.fileId); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new NotFoundException('Tệp CV đã hết hạn lưu.');
+      throw error;
+    }
+    await this.db.query("INSERT INTO audit_logs(actorId,action,targetType,targetId,detail) VALUES(@0,'student.cv_viewed','user',@1,@2)", [principal.userId, target, JSON.stringify({ revision: cv.revision })]);
+    return { bytes, format: cv.format };
+  }
   async get(principal: { userId: string; isAdmin: boolean }, target: string, q: PerformanceDirectoryQueryDto) {
     // The existing metric boundary rejects foreign projects/sessions and unowned students first.
     const performance = await this.performance.getInternMetrics(principal, target, q);
@@ -43,7 +67,9 @@ export class StudentDetailService {
     ]);
     if (!profiles[0]) throw new NotFoundException('Student not found.');
     const months = Array.from({ length: 6 }, (_, index) => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 5 + index); return d.toISOString().slice(0, 7); });
+    const cv = this.cvStorage ? await this.cvMetadata(target) : null;
     return { profile: profiles[0], interview: results[0] ? toResultResponse(results[0] as RecruitmentResult) : null,
+      cv: cv ? { format: cv.format, revision: cv.revision, roleCode: cv.roleCode, roundName: cv.roundName, createdAt: cv.createdAt } : null,
       metrics: performance.metrics, assignments, assignmentHistoryLimit: 20,
       tasks: { items: tasks, total: Number(totals[0]?.total ?? 0), page: q.page, pageSize: q.pageSize },
       trend: months.map(month => trends.find((row: { month: string }) => row.month === month) ?? { month, created: 0, completed: 0 }),

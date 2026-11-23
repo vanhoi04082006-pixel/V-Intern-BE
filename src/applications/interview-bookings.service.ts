@@ -88,8 +88,14 @@ export class InterviewBookingsService {
         ).length
       )
         throw new ConflictException("APPLICATION_LEASE_LOST");
-      if (["cancelled", "deferred", "unverified"].includes(application.status))
+      if (["cancelled", "deferred", "unverified", "cv_rejected"].includes(application.status))
         throw new ConflictException("Hồ sơ không thể đặt lịch.");
+      const [rubric] = await em.query(
+        "SELECT TOP(1) p.score,TRY_CONVERT(int,JSON_VALUE(r.rubric,'$.threshold')) threshold FROM cv_screening_rubrics r LEFT JOIN cv_screening_reports p ON p.rubricVersion=r.version AND p.applicationId=@1 AND p.revision=@2 WHERE r.roundId=@0 ORDER BY r.version DESC",
+        [application.roundId, application.id, application.revision],
+      );
+      if (rubric && (rubric.score == null || rubric.score < rubric.threshold))
+        throw new ConflictException({ code: 'CV_SCREENING_REQUIRED', message: 'Hồ sơ chưa đạt quy chuẩn CV đang áp dụng.' });
       const [slot] = await em.query(
         `SELECT s.* FROM interview_slots s WITH(UPDLOCK,HOLDLOCK) JOIN recruitment_rounds r ON r.id=s.roundId
         WHERE s.id=@0 AND s.roundId=@1 AND s.roleCode=@2 AND s.status='open' AND r.status<>'closed' AND s.startsAt>=DATEADD(minute,s.minimumPreparationMinutes,SYSUTCDATETIME())`,
@@ -176,17 +182,14 @@ export class InterviewBookingsService {
         [applicationId, user.id],
       );
       await this.scheduleMail(em, application, booking, slot);
-      const now = new Date(),
-        credentialsAt = new Date(
-          slot.startsAt.getTime() - slot.credentialsLeadMinutes * 60000,
-        );
+      const now = new Date();
       await this.mail.enqueue(
         {
           eventKey: `booking:${booking.id}:${booking.version}:credentials`,
           ownerId: actor,
           to: application.email,
           sensitive: isNew,
-          availableAt: credentialsAt > now ? credentialsAt : now,
+          availableAt: now,
           expiresAt: slot.endsAt,
           content: {
             kind: isNew ? "credentials" : "existing-account",
@@ -201,7 +204,7 @@ export class InterviewBookingsService {
         em,
         applicationId,
         "booked",
-        "Đã xác nhận lịch. Email lịch hẹn và thông tin đăng nhập được gửi riêng theo mốc giờ.",
+        "Đã xác nhận lịch. Email lịch hẹn và thông tin đăng nhập đã được đưa vào hàng đợi gửi.",
       );
       return { id: booking.id, booked: true, duplicate: false };
     });
@@ -276,8 +279,15 @@ export class InterviewBookingsService {
     acknowledgeUncertain: boolean,
   ) {
     await this.apps.staffApplication(actor, roundId, applicationId);
+    return this.resendCurrentCredentials(applicationId, acknowledgeUncertain);
+  }
+  async resendCurrentCredentials(applicationId: string, acknowledgeUncertain = false) {
     const [job] = await this.db.query(
-      "SELECT m.id FROM interview_bookings b JOIN mail_outbox m ON m.eventKey=CONCAT('booking:',CONVERT(varchar(36),b.id),':',b.version,':credentials') WHERE b.applicationId=@0 AND b.status='confirmed'",
+      `SELECT TOP(1) m.id FROM interview_bookings b JOIN mail_outbox m ON (
+        m.eventKey=CONCAT('booking:',CONVERT(varchar(36),b.id),':',b.version,':credentials')
+        OR m.eventKey LIKE CONCAT('credential-recovery:',CONVERT(varchar(36),b.applicationId),':%'))
+      WHERE b.applicationId=@0 AND b.status='confirmed' AND m.kind IN('credentials','existing-account')
+      ORDER BY m.createdAt DESC,m.id DESC`,
       [applicationId],
     );
     if (!job)
@@ -370,9 +380,7 @@ export class InterviewBookingsService {
         [
           `booking:${booking.id}:${booking.version}:credentials`,
           `booking:${booking.id}:${newVersion}:credentials`,
-          new Date(
-            slot.startsAt.getTime() - slot.credentialsLeadMinutes * 60000,
-          ).toISOString(),
+          new Date().toISOString(),
           slot.endsAt.toISOString(),
         ],
       );
@@ -401,9 +409,7 @@ export class InterviewBookingsService {
               name: app.fullName,
               ctaPath: "/login",
             },
-            availableAt: new Date(
-              slot.startsAt.getTime() - slot.credentialsLeadMinutes * 60000,
-            ),
+            availableAt: new Date(),
             expiresAt: slot.endsAt,
           },
           em,
@@ -607,9 +613,7 @@ export class InterviewBookingsService {
             name: application.fullName,
             ctaPath: "/login",
           },
-          availableAt: new Date(
-            slot.startsAt.getTime() - slot.credentialsLeadMinutes * 60000,
-          ),
+          availableAt: new Date(),
           expiresAt: slot.endsAt,
         },
         em,

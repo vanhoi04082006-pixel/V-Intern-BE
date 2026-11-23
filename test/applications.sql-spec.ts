@@ -78,6 +78,10 @@ const deterministicProvider = {
               ? ""
               : "React TypeScript CV",
           }
+        : r.task === "cv-quality-screening"
+          ? Object.fromEntries(["content", "layout", "presentation", "readability"].map(key => [key, {
+              level: 1, reason: "Bổ sung mô tả phần việc đã làm.", ref: "page:1", quote: "React and TypeScript", page: 1,
+            }]))
         : r.task === "cv-analysis"
           ? {
               confidence: 0.9,
@@ -732,6 +736,37 @@ describe("verified public CV applications on SQL Server", () => {
         ])
       )[0].status,
     ).toBe("waitlisted");
+  });
+
+  it("rejects a low quality CV once, queues its explanation and leaves the applicant without an account", async () => {
+    await db.query("UPDATE cv_applications SET status='needs_information' WHERE roundId=@0 AND status='queued'", [roundId]);
+    const screeningRound = await rounds.create(owner.id, {
+      name: "Đợt kiểm tra quy chuẩn CV",
+      opensAt: new Date(Date.now() - 3600000).toISOString(),
+      closesAt: new Date(Date.now() + 86400000).toISOString(),
+    });
+    await db.query("UPDATE recruitment_rounds SET status='open' WHERE id=@0", [screeningRound.id]);
+    const mailAddress = email();
+    await apps.apply({ roundId: screeningRound.id, fullName: "Ứng viên kiểm tra", email: mailAddress, consentVersion: "cv-consent-v1" }, file());
+    const application = await apps.candidate(await apps.verify(await verificationToken(mailAddress)));
+    const rubric = {
+      threshold: 60, examples: '',
+      criteria: Object.fromEntries(Object.entries({ content: 45, layout: 25, presentation: 15, readability: 15 })
+        .map(([name, weight]) => [name, { weight, instructions: 'Kiểm tra đúng theo nội dung và bố cục CV.' }])),
+    };
+    await db.query("INSERT INTO cv_screening_rubrics(roundId,authorId,rubric) VALUES(@0,@1,@2)", [screeningRound.id, owner.id, JSON.stringify(rubric)]);
+    expect(await app.get(ApplicationWorkflow).tick()).toBe(1);
+    const [screened] = await db.query("SELECT status,userId FROM cv_applications WHERE id=@0", [application.id]);
+    expect(screened).toEqual({ status: 'cv_rejected', userId: null });
+    const [report] = await db.query("SELECT score FROM cv_screening_reports WHERE applicationId=@0", [application.id]);
+    expect(report.score).toBe(25);
+    const jobs = await db.query("SELECT id,sealedPayload FROM mail_outbox WHERE eventKey=@0", [`cv:${application.id}:${application.revision}:rejected`]);
+    expect(jobs).toHaveLength(1);
+    const envelope = openMail(jobs[0].sealedPayload, key, jobs[0].id) as { text: string };
+    expect(envelope.text).toContain('25/100');
+    expect(envelope.text).toContain('Bổ sung mô tả phần việc đã làm.');
+    const [count] = await db.query("SELECT COUNT(*) n FROM users WHERE email=@0", [mailAddress]);
+    expect(count.n).toBe(0);
   });
   it("runs the real CV Analyst graph and reuses its checkpointed result on replay", async () => {
     await db.query(

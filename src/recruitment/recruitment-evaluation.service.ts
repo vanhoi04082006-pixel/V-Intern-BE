@@ -153,6 +153,12 @@ export class RecruitmentEvaluationService {
       if (session.questionCount === 10 && questions.some(q => !turnByQuestion.get(q.id.toLowerCase())?.prompt)) throw new AiInvalidResponseError('Missing delivered interview evidence.');
       const catalog = (await this.careerRoles.listRecruiting()).items;
       const roleLabel = await this.careerRoles.label(session.roleCode);
+      const [admission] = await this.dataSource.query(`SELECT ia.cvFactsJson, a.roundId FROM interview_admissions ia JOIN cv_applications a ON a.id=ia.applicationId WHERE ia.sessionId=@0`, [session.id]);
+      const cvFacts = admission?.cvFactsJson ? (JSON.parse(admission.cvFactsJson).facts as Array<{ skill: string; ref: string; quote: string }>) : null;
+      const roundRoles: Array<{ roleCode: string }> = admission
+        ? await this.dataSource.query("SELECT DISTINCT s.roleCode FROM interview_slots s JOIN recruitment_rounds r ON r.id=s.roundId WHERE s.roundId=@0 AND s.status='open' AND r.status<>'closed' AND s.endsAt>SYSUTCDATETIME()", [admission.roundId])
+        : [];
+      const available = admission ? catalog.filter(role => role.code === session.roleCode || roundRoles.some(slot => slot.roleCode === role.code)) : catalog;
       const aiResult = await this.aiService.generateStructuredWithRun<RecruitmentEvaluationData>({
         feature: RECRUITMENT_EVALUATION_TASK,
         intentId: session.id,
@@ -162,10 +168,10 @@ export class RecruitmentEvaluationService {
         promptVersion: RECRUITMENT_EVALUATION_PROMPT_VERSION,
         request: {
           task: RECRUITMENT_EVALUATION_TASK,
-          systemPrompt: buildRecruitmentSystemPrompt(session.roleCode, catalog, roleLabel),
-          input: { ...input, careerCatalog: catalog.map(({ code, label, version, requiredSkills }) => ({ code, label, version, requiredSkills })) },
+          systemPrompt: buildRecruitmentSystemPrompt(session.roleCode, available, roleLabel, Boolean(cvFacts?.length)),
+          input: { ...input, cvFacts, careerCatalog: available.map(({ code, label, version, requiredSkills }) => ({ code, label, version, requiredSkills })) },
           schemaName: 'RecruitmentEvaluation',
-          validate: (raw) => validateRoleAwareRecruitmentEvaluation(raw, { roleCode: session.roleCode, detailed: session.questionCount === 10, answers: payloadAnswers, availableRoles: catalog }),
+          validate: (raw) => validateRoleAwareRecruitmentEvaluation(raw, { roleCode: session.roleCode, detailed: session.questionCount === 10, answers: payloadAnswers, availableRoles: available, cvFacts }),
           modelOptions: { temperature: 0.2, maxOutputTokens: 4096 },
         },
       });
@@ -296,6 +302,7 @@ export class RecruitmentEvaluationService {
         profile.status = decision;
         if (decision === 'passed' && !profile.recruitedAt) {
           profile.recruitedAt = evaluatedAt;
+          profile.orientationPending = true;
         }
         await em.save(profile);
       }
@@ -375,7 +382,7 @@ export class RecruitmentEvaluationService {
         outcome === 'passed'
           ? `Bạn đã vượt qua vòng phỏng vấn AI cho vị trí ${label}. Hệ thống sẽ thông báo khi bạn được phân công vào đồ án.`
           : outcome === 'role_recommended' && recommendedRole
-            ? `Từ câu trả lời phỏng vấn, AI đề xuất bạn khám phá ${await this.careerRoles.label(recommendedRole!)}. Xem lý do và số lượt còn lại trước khi chọn vai trò cho lần tiếp theo.`
+            ? `Từ CV và câu trả lời phỏng vấn, AI đề xuất bạn khám phá ${await this.careerRoles.label(recommendedRole!)}. Xem lý do và số lượt còn lại trước khi chọn vai trò cho lần tiếp theo.`
             : outcome === 'role_recommended' ? 'Kết quả nằm trong khoảng 50–70 điểm nhưng hiện chưa có nghề thay thế đang nhận hồ sơ. Xem nhận xét và liên hệ giảng viên để được định hướng; kết quả và số lượt vẫn được giữ.' : 'Kết quả phỏng vấn lần này dưới 50 điểm. Xem phần cần cải thiện và số lượt còn lại để chuẩn bị cho lần tiếp theo.',
       linkUrl: '/intern/onboarding/result',
     });

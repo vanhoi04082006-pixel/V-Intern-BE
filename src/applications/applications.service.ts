@@ -240,6 +240,10 @@ export class ApplicationsService {
       "SELECT b.id,b.version,b.status,s.roleCode,r.name roleName,s.startsAt,s.endsAt,s.timezone FROM interview_bookings b JOIN interview_slots s ON s.id=b.slotId JOIN career_roles r ON r.code=s.roleCode WHERE b.applicationId=@0",
       [app.id],
     );
+    const [credentialMail] = booking ? await this.db.query(
+      "SELECT TOP(1) status FROM mail_outbox WHERE eventKey=@0 OR eventKey LIKE @1 ORDER BY createdAt DESC,id",
+      [`booking:${booking.id}:${booking.version}:credentials`, `credential-recovery:${app.id}:%`],
+    ) : [];
     return {
       id: app.id,
       fullName: app.fullName,
@@ -249,6 +253,7 @@ export class ApplicationsService {
       hasCv: !!app.fileId,
       timeline,
       booking: booking ?? null,
+      credentialMailStatus: credentialMail?.status ?? null,
     };
   }
   async supplement(
@@ -262,6 +267,7 @@ export class ApplicationsService {
         file.originalname,
       ),
       stored = await this.storage.save(file.buffer);
+    let retained = false;
     try {
       await this.db.transaction(async (em) => {
         const [current] = await em.query(
@@ -272,6 +278,10 @@ export class ApplicationsService {
           throw new ConflictException(
             "Hồ sơ đang được xử lý hoặc đã có lịch, không thể thay CV lúc này.",
           );
+        if (app.fileId) {
+          const used = await em.query("SELECT TOP(1) 1 used FROM interview_admissions WHERE applicationId=@0 AND cvFileId=@1", [app.id, app.fileId]);
+          retained = used.length > 0;
+        }
         await em.query(
           "UPDATE cv_applications SET fileId=@1,fileFormat=@2,fileSha256=@3,segmentsJson=@4,revision=revision+1,status=@5,factsJson=NULL,matchJson=NULL,matchedRole=NULL,updatedAt=SYSUTCDATETIME() WHERE id=@0",
           [
@@ -291,7 +301,7 @@ export class ApplicationsService {
       await this.storage.remove(stored.id);
       throw error;
     }
-    if (app.fileId) await this.storage.remove(app.fileId);
+    if (app.fileId && !retained) await this.storage.remove(app.fileId);
     return this.view(await this.candidateById(app.id));
   }
   private async candidateById(id: string): Promise<CandidateApplication> {
@@ -330,7 +340,9 @@ export class ApplicationsService {
   async staffView(actor: string, roundId: string, id: string) {
     const application = await this.staffApplication(actor, roundId, id);
     const [analysis] = await this.db.query(
-      "SELECT factsJson,matchJson FROM cv_applications WHERE id=@0",
+      `SELECT a.factsJson,a.matchJson,s.score,s.rubricVersion,s.report,m.status rejectionEmailStatus FROM cv_applications a
+      OUTER APPLY(SELECT TOP(1) * FROM cv_screening_reports WHERE applicationId=a.id AND revision=a.revision ORDER BY rubricVersion DESC) s
+      LEFT JOIN mail_outbox m ON m.eventKey=CONCAT('cv:',LOWER(CONVERT(varchar(36),a.id)),':',a.revision,':rejected') WHERE a.id=@0`,
       [id],
     );
     return {
@@ -338,6 +350,7 @@ export class ApplicationsService {
       analysis: {
         facts: analysis.factsJson ? JSON.parse(analysis.factsJson) : null,
         match: analysis.matchJson ? JSON.parse(analysis.matchJson) : null,
+        quality: analysis.report ? { score: analysis.score, rubricVersion: analysis.rubricVersion, assessments: JSON.parse(analysis.report), emailStatus: analysis.rejectionEmailStatus } : null,
       },
       interviewPolicy: await this.interviewPolicy(application),
     };
