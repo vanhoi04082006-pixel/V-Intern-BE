@@ -368,8 +368,8 @@ jobs:
           npm run test:e2e -- --testRegex='(applications|scheduled-interviews|credential-recovery).sql-spec.ts$'
       - name: SMTP outbox — isolated SQL 2019 queue
         env:
-          DB_NAME: VIntern_E2E_CI_${{ github.run_id }}_${{ github.run_attempt }}106
-          E2E_DB_NAME: VIntern_E2E_CI_${{ github.run_id }}_${{ github.run_attempt }}106
+          DB_NAME: VIntern_E2E_CI_${{ github.run_id }}_${{ github.run_attempt }}112
+          E2E_DB_NAME: VIntern_E2E_CI_${{ github.run_id }}_${{ github.run_attempt }}112
           DB_ADMIN_USERNAME: sa
           DB_ADMIN_PASSWORD: ${{ env.SA_PASSWORD }}
           DB_PASSWORD: ${{ env.APP_PASSWORD }}
