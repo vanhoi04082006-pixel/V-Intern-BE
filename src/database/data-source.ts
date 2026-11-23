@@ -29,6 +29,7 @@ import { CreateClassLessons1761081600000 } from './migrations/1761081600000-Crea
 import { CreateImportedReviews1760995200000 } from './migrations/1760995200000-CreateImportedReviews';
 import { AddRoleManagement1760908800000 } from './migrations/1760908800000-AddRoleManagement';
 import { DataSource } from 'typeorm';
+import { databaseConfig } from '../config/configuration';
 import { AddQuestionVersions1762204800000 } from './migrations/1762204800000-AddQuestionVersions';
 import { CreateLearningAlertDispatches1762291200000 } from './migrations/1762291200000-CreateLearningAlertDispatches';
 import { CreateReportSnapshots1761168000000 } from './migrations/1761168000000-CreateReportSnapshots';
@@ -57,18 +58,13 @@ import { CreateAiMentorAssistanceRecommendationTables1760304000000 } from './mig
  * synchronize is ALWAYS false — schema changes go exclusively through
  * versioned migrations (production-safe, reviewable, revertible).
  */
+const { name, encrypt, trustServerCertificate, ...connection } = databaseConfig(process.env);
+
 export default new DataSource({
+  ...connection,
   type: 'mssql',
-  host: process.env.DB_HOST ?? 'localhost',
-  port: Number(process.env.DB_PORT ?? 1433),
-  database: process.env.DB_NAME ?? 'VIntern',
-  username: process.env.DB_USERNAME ?? 'vintern_app',
-  password: process.env.DB_PASSWORD ?? '',
-  options: {
-    useUTC: true,
-    encrypt: (process.env.DB_ENCRYPT ?? 'false') !== 'false',
-    trustServerCertificate: (process.env.DB_TRUST_SERVER_CERTIFICATE ?? 'true') !== 'false',
-  },
+  database: name,
+  options: { useUTC: true, encrypt, trustServerCertificate },
   synchronize: false,
   logging: false,
   entities: ENTITIES,

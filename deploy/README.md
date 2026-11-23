@@ -2,10 +2,12 @@
 
 Stack chạy Next.js và NestJS sau cùng một địa chỉ HTTPS. SQL Server 2019 trở lên và máy chạy grading worker được quản lý riêng. Nginx chỉ công bố cổng 80 và 443. API nhận địa chỉ IP từ một lớp Nginx nên cấu hình này dùng `TRUST_PROXY_HOPS=1`.
 
+Access log Nginx ghi mã yêu cầu, phương thức, mã phản hồi, thời gian và số byte. Chính sách `no-referrer` bảo vệ URL xác minh và callback khi người dùng chuyển trang. Giới hạn quyền đọc và thời gian lưu log của proxy và ứng dụng trong hệ thống thu thập log.
+
 ## Chuẩn bị bản phát hành
 
 1. Chọn commit FE và BE đã chạy bộ kiểm thử cùng nhau. Build hai Dockerfile và lưu image bằng tag commit hoặc digest. Khi build FE, đặt `NEXT_PUBLIC_API_BASE_URL=/api/v1` và `NEXT_PUBLIC_APP_URL` theo URL HTTPS. Cấu hình API đi qua cùng origin để đăng nhập, cookie refresh và đường dẫn callback hoạt động.
-2. Chuẩn bị SQL Server, database đã tạo sẵn, tài khoản ứng dụng, bản sao lưu và chứng thư TLS của SQL Server. SQL Server phải chấp nhận kết nối TLS theo tên `DB_HOST` mà container nhìn thấy. Cấp quyền chạy migration cho tài khoản triển khai và quyền vận hành cần thiết cho tài khoản ứng dụng.
+2. Chuẩn bị SQL Server, database đã tạo sẵn, tài khoản ứng dụng, bản sao lưu và chứng thư TLS của SQL Server. SQL Server phải chấp nhận kết nối TLS theo tên `DB_HOST` mà container nhìn thấy. API và CLI migration cùng xác minh chứng thư SQL ở chế độ production. Cấp quyền chạy migration cho tài khoản triển khai và quyền vận hành cần thiết cho tài khoản ứng dụng.
 3. Tạo `api.env` và `release.env` từ hai tệp mẫu. Điền secret trong hệ thống lưu trữ bí mật. Đặt `CORS_ORIGINS`, `FRONTEND_ORIGIN` và `PUBLIC_WEB_ORIGIN` theo cùng URL HTTPS. Gắn thư mục chứa `fullchain.pem` và `privkey.pem` của domain vào `VINTERN_TLS_DIRECTORY`. Cấu hình GitHub OAuth và webhook theo các route đã đăng ký trên GitHub.
 4. Kiểm tra Compose trước khi chạy. Lệnh `config --quiet` tránh in cấu hình chứa secret.
 

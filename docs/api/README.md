@@ -26,7 +26,7 @@ API là hợp đồng giữa Frontend và Backend. Tài liệu này hướng d�
 | Auth | `Authorization: Bearer <accessToken>` | Token có danh tính, **không** tự có quyền mọi resource |
 | Cookie | Refresh cookie HttpOnly | Trình duyệt tự gửi khi `credentials: include` |
 
-Các endpoint public như health, login, register, verify chứng nhận và webhook có hợp đồng riêng. Webhook public nhưng **xác minh chữ ký**, không tin mọi payload.
+Các endpoint công khai như health, login, ứng tuyển, xác minh chứng nhận và webhook có hợp đồng riêng. Hệ thống xác minh chữ ký của webhook trước khi xử lý.
 
 ## 3. Đăng nhập và thử một API đọc
 

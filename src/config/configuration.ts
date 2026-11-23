@@ -62,6 +62,44 @@ export interface AppConfig {
   };
 }
 
+export function databaseConfig(env: NodeJS.ProcessEnv): AppConfig['db'] {
+  const production = env.NODE_ENV === 'production';
+  const encrypt = env.DB_ENCRYPT ?? (production ? 'true' : 'false');
+  const trustServerCertificate = env.DB_TRUST_SERVER_CERTIFICATE ?? (production ? 'false' : 'true');
+  if (!['true', 'false'].includes(encrypt) || !['true', 'false'].includes(trustServerCertificate)) {
+    throw new Error('CONFIG ERROR: DB_ENCRYPT and DB_TRUST_SERVER_CERTIFICATE must be true or false.');
+  }
+  if (production && (encrypt !== 'true' || trustServerCertificate !== 'false')) {
+    throw new Error('CONFIG ERROR: production SQL Server connections require TLS and certificate verification.');
+  }
+  return {
+    host: env.DB_HOST ?? 'localhost',
+    port: Number(env.DB_PORT ?? 1433),
+    name: env.DB_NAME ?? 'VIntern',
+    username: env.DB_USERNAME ?? 'vintern_app',
+    password: env.DB_PASSWORD ?? '',
+    encrypt: encrypt === 'true',
+    trustServerCertificate: trustServerCertificate === 'true',
+  };
+}
+
+function allowedOrigins(env: NodeJS.ProcessEnv): string[] {
+  const production = env.NODE_ENV === 'production';
+  const fallback = production ? '' : 'http://localhost:3001,http://localhost:3000';
+  const origins = (env.CORS_ORIGINS ?? fallback).split(',').map((origin) => origin.trim()).filter(Boolean);
+  if (production && origins.length === 0) {
+    throw new Error('CONFIG ERROR: CORS_ORIGINS must list the allowed HTTPS origins in production.');
+  }
+  return origins.map((origin) => {
+    const url = URL.canParse(origin) ? new URL(origin) : null;
+    if (!url || (url.protocol !== 'https:' && (production || url.protocol !== 'http:')) ||
+        url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+      throw new Error('CONFIG ERROR: CORS_ORIGINS must contain only allowed web origins.');
+    }
+    return url.origin;
+  });
+}
+
 export function appConfig(env: NodeJS.ProcessEnv): AppConfig {
   const jwtSecret = env.JWT_SECRET ?? '';
   if (jwtSecret.length < 32) {
@@ -70,8 +108,8 @@ export function appConfig(env: NodeJS.ProcessEnv): AppConfig {
         'Refusing to boot (never run with a weak/default secret).',
     );
   }
-  const dbPassword = env.DB_PASSWORD ?? '';
-  if (dbPassword.length === 0) {
+  const db = databaseConfig(env);
+  if (db.password.length === 0) {
     throw new Error('CONFIG ERROR: DB_PASSWORD is empty. Refusing to boot.');
   }
   const trustProxyHops = Number(env.TRUST_PROXY_HOPS ?? 0);
@@ -83,25 +121,14 @@ export function appConfig(env: NodeJS.ProcessEnv): AppConfig {
     env: env.NODE_ENV ?? 'development',
     isProduction: (env.NODE_ENV ?? 'development') === 'production',
     trustProxyHops,
-    db: {
-      host: env.DB_HOST ?? 'localhost',
-      port: Number(env.DB_PORT ?? 1433),
-      name: env.DB_NAME ?? 'VIntern',
-      username: env.DB_USERNAME ?? 'vintern_app',
-      password: dbPassword,
-      encrypt: (env.DB_ENCRYPT ?? 'false') !== 'false',
-      trustServerCertificate: (env.DB_TRUST_SERVER_CERTIFICATE ?? 'true') !== 'false',
-    },
+    db,
     jwt: { secret: jwtSecret, expiresIn: env.JWT_EXPIRES_IN ?? '15m' },
     refresh: {
       ttlDays: Number(env.REFRESH_TOKEN_TTL_DAYS ?? 7),
       cookieName: 'vintern_refresh',
       cookiePath: '/api/v1/auth',
     },
-    corsOrigins: (env.CORS_ORIGINS ?? 'http://localhost:3001,http://localhost:3000')
-      .split(',')
-      .map((o) => o.trim())
-      .filter((o) => o.length > 0),
+    corsOrigins: allowedOrigins(env),
     throttle: {
       limitPerMin: Number(env.THROTTLE_LIMIT_PER_MIN ?? 100),
       authPerMin: Number(env.THROTTLE_AUTH_PER_MIN ?? 10),
