@@ -619,7 +619,7 @@ export class AiGenerationService {
     // (never block an HTTP request on the AI call — same contract as the
     // automatic trigger on Start Session).
     void this.runDetachedGeneration(row, project, session, members, slots, technologies, snapshot, input, ctx)
-      .catch((err: unknown) => this.logger.error(`Could not persist AI generation result for ${row.id}: ${err instanceof Error ? err.message : 'database error'}`));
+      .catch(() => this.logger.error(`Could not persist AI generation result for ${row.id}`));
     return {
       planId: row.id,
       projectId: project.id,

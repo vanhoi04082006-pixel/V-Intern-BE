@@ -11,7 +11,7 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { EntityManager, IsNull, Repository } from 'typeorm';
-import { compare, hash } from 'bcryptjs';
+import { compare, hash, hashSync } from 'bcryptjs';
 import { enforceTemporaryPassword } from './temporary-password.policy';
 import { AuditService } from '../audit/audit.service';
 import { User } from '../users/entities/user.entity';
@@ -28,6 +28,9 @@ export interface LoginResult {
 }
 
 const REFRESH_TOKEN_BYTES = 48;
+const BCRYPT_ROUNDS = 10;
+// Keep a bcrypt check on the login path even when the email has no match.
+const ABSENT_ACCOUNT_HASH = hashSync(randomBytes(32).toString('base64url'), BCRYPT_ROUNDS);
 type RefreshOutcome =
   | { user: User; tokenId: string }
   | { code: string; message: string };
@@ -69,12 +72,13 @@ export class AuthService {
   ): Promise<LoginResult> {
     const email = dto.email.trim().toLowerCase();
     const user = await this.users.findByEmail(email);
+    const passwordOk = await compare(dto.password, user?.passwordHash ?? ABSENT_ACCOUNT_HASH);
 
-    if (!user) {
+    if (!user || !passwordOk) {
       await this.audit.record({
+        actorId: user?.id,
         action: 'auth.login_failed',
         targetType: 'user',
-        detail: { email },
         ip,
         userAgent: ua,
       });
@@ -102,20 +106,6 @@ export class AuthService {
         code,
         message: 'Account is not active.',
       });
-    }
-
-    const passwordOk = await compare(dto.password, user.passwordHash);
-    if (!passwordOk) {
-      await this.audit.record({
-        actorId: user.id,
-        action: 'auth.login_failed',
-        targetType: 'user',
-        targetId: user.id,
-        detail: { email },
-        ip,
-        userAgent: ua,
-      });
-      throw new UnauthorizedException(AuthService.GENERIC_401);
     }
 
     enforceTemporaryPassword(user, true);
@@ -280,7 +270,7 @@ export class AuthService {
     const user = await this.users.findActiveById(userId);
     if (!user || !await compare(currentPassword, user.passwordHash)) throw new UnauthorizedException(AuthService.GENERIC_401);
     enforceTemporaryPassword(user, true);
-    const nextHash = await hash(newPassword, 10);
+    const nextHash = await hash(newPassword, BCRYPT_ROUNDS);
     await this.refreshTokens.manager.transaction(async em => {
       const changed = await em.query('UPDATE users SET passwordHash=@1,mustChangePassword=0,temporaryPasswordExpiresAt=NULL,authVersion=authVersion+1,updatedAt=SYSUTCDATETIME() OUTPUT inserted.id WHERE id=@0 AND passwordHash=@2 AND status=\'active\'', [userId, nextHash, user.passwordHash]);
       if (!changed.length) throw new ConflictException('Mật khẩu vừa được thay đổi. Hãy đăng nhập lại.');

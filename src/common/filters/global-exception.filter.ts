@@ -34,8 +34,8 @@ export function normalizeBodyParserError(error: unknown, _request: Request, _res
 /**
  * Unified error contract — every response has the shape:
  *   { statusCode, code, message, details?, traceId? }
- * Never leaks SQL exceptions, stack traces, connection strings or secrets:
- * internals are logged server-side only; the client receives a stable shape.
+ * Client responses and operational logs keep a stable shape without raw
+ * request URLs, SQL exceptions or secrets.
  */
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
@@ -72,16 +72,14 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         }
         if (b.details !== undefined) details = b.details;
       }
-      if (statusCode >= 500) {
-        this.logger.error(`${request.method} ${request.url} -> ${statusCode} [${traceId}]`, exception.stack);
-      }
     } else if (parsed) {
       statusCode = parsed.status; code = parsed.code; message = parsed.message;
-    } else {
-      this.logger.error(
-        `${request.method} ${request.url} -> 500 [${traceId}]`,
-        exception instanceof Error ? exception.stack : String(exception),
-      );
+    }
+
+    if (statusCode >= 500) {
+      const route: unknown = request.route?.path;
+      const routeTemplate = typeof route === 'string' ? route : '(unmatched route)';
+      this.logger.error(`${request.method} ${routeTemplate} -> ${statusCode} [${traceId}]`);
     }
 
     response.status(statusCode).json({

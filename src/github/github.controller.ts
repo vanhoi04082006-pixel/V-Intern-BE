@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Post,
@@ -57,6 +58,7 @@ export class GithubController {
   selectRepositoryAccount(@CurrentUser('userId') userId: string) { return this.repositoryAccount.select(userId); }
   @Post("github/connect")
   @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @Header("Cache-Control", "no-store")
   async connect(
     @CurrentUser("userId") userId: string,
     @Res({ passthrough: true }) response: Response,
@@ -74,6 +76,8 @@ export class GithubController {
     @Req() request: Request,
     @Res() response: Response,
   ) {
+    response.setHeader("Cache-Control", "no-store");
+    response.setHeader("Referrer-Policy", "no-referrer");
     const cookies = request.cookies as Record<string, unknown> | undefined;
     const cookie = cookies?.[COOKIE];
     response.clearCookie(COOKIE, {

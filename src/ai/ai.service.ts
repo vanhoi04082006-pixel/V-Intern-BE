@@ -114,9 +114,7 @@ export class AiService {
         latencyMs: Date.now() - startedAt.getTime(),
         errorCode: code,
       });
-      this.logger.warn(
-        `AI run ${run.id} failed: ${code} (${err instanceof Error ? err.message : String(err)})`,
-      );
+      this.logger.warn(`AI run ${run.id} failed: ${code}`);
       throw err;
     }
   }

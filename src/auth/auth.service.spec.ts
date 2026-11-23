@@ -161,6 +161,7 @@ describe('AuthService', () => {
       findByEmailReturning(null)(h);
       await expectCode(h.service.login({ email: 'ghost@x.vn', password: PASSWORD }, null, null), 'INVALID_CREDENTIALS', 401);
       expect(h.mocks.auditRecord).toHaveBeenCalledWith(expect.objectContaining({ action: 'auth.login_failed' }));
+      expect(h.mocks.auditRecord).not.toHaveBeenCalledWith(expect.objectContaining({ detail: expect.anything() }));
     });
 
     it('wrong password → generic 401 INVALID_CREDENTIALS', async () => {
@@ -173,7 +174,14 @@ describe('AuthService', () => {
       );
     });
 
-    it('locked user → 403 ACCOUNT_LOCKED (distinct code, even with correct password)', async () => {
+    it.each(['locked', 'pending', 'deleted'] as const)('%s account with incorrect password receives the generic error', async (status) => {
+      const h = build();
+      findByEmailReturning(makeUser({ passwordHash, status }))(h);
+      await expectCode(h.service.login({ email: 'user@vintern.edu.vn', password: 'wrong-password' }, null, null), 'INVALID_CREDENTIALS', 401);
+      expect(h.mocks.refreshInsert).not.toHaveBeenCalled();
+    });
+
+    it('locked user with correct password receives 403 ACCOUNT_LOCKED', async () => {
       const h = build();
       findByEmailReturning(makeUser({ passwordHash, status: 'locked' }))(h);
       await expectCode(h.service.login({ email: 'user@vintern.edu.vn', password: PASSWORD }, null, null), 'ACCOUNT_LOCKED', 403);

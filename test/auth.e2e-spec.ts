@@ -200,6 +200,7 @@ describe('Platform core e2e — auth + RBAC + pagination + health', () => {
   it('login success → accessToken + roles + refresh cookie (HttpOnly, path-scoped)', async () => {
     const res = await login('e2e-admin@vintern.test', 'E2e-Password-1');
     expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
     expect(typeof res.body.accessToken).toBe('string');
     expect(res.body.user.roles).toContain('admin');
     const cookie = res.headers['set-cookie'] as unknown as string[];
@@ -246,6 +247,7 @@ describe('Platform core e2e — auth + RBAC + pagination + health', () => {
       .post('/api/v1/auth/refresh')
       .set('Cookie', cookie);
     expect(second.status).toBe(200);
+    expect(second.headers['cache-control']).toBe('no-store');
     expect(second.body.accessToken).toBeTruthy();
 
     // replay the SAME (now-revoked) token → family revoked

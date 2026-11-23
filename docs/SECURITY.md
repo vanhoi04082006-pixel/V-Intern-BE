@@ -41,6 +41,7 @@ flowchart LR
 - Hash bằng **bcrypt**; giới hạn byte UTF-8 trước khi hash.
 - Không trả hash, không log mật khẩu, không gửi qua prompt.
 - Không dùng mật khẩu mẫu/`changeme` cho bất kỳ môi trường chia sẻ.
+- Đăng nhập sai trả lỗi chung. Trạng thái khóa, chờ hoặc đã xóa chỉ được báo sau khi xác nhận mật khẩu. Lần đăng nhập sai không đưa email đã nhập vào audit log.
 
 ### Access token và refresh
 
@@ -59,6 +60,7 @@ flowchart LR
 
 - Audit ghi hành động, resource ID và metadata an toàn.
 - Không log toàn body auth, câu trả lời phỏng vấn, CV raw hoặc provider body chỉ để tiện debug.
+- Nhật ký lỗi HTTP dùng route template, mã trạng thái và trace ID. URL đầy đủ và nội dung exception không đi vào nhật ký vận hành.
 - Khi chia sẻ log: giữ `code`, `traceId`, thời điểm; loại bỏ secret/PII.
 
 ## 4. Phân quyền: permission ≠ ownership
@@ -131,7 +133,7 @@ Các secret chính: `JWT_SECRET`, `GITHUB_CLIENT_SECRET`, `GITHUB_TOKEN_ENCRYPTI
 
 ## 9. Rate limit và tài nguyên
 
-- `THROTTLE_*` giới hạn đăng ký, đăng nhập, phỏng vấn, chấm và AI generation.
+- `THROTTLE_*` giới hạn đăng nhập, phỏng vấn, chấm và AI generation. Cổng ứng tuyển có giới hạn riêng cho nộp CV, xác minh và gửi lại thư.
 - Rate limiter hiện theo **process**; nếu chạy nhiều instance phải xem lại (dùng store chia sẻ hoặc giới hạn tầng gateway).
 - Không retry vô hạn khi gặp `429`/`5xx`; backoff có giới hạn.
 - Giới hạn kích thước body, upload và thời gian job.
@@ -141,7 +143,7 @@ Các secret chính: `JWT_SECRET`, `GITHUB_CLIENT_SECRET`, `GITHUB_TOKEN_ENCRYPTI
 | Giới hạn | Hệ quả |
 |---|---|
 | Rate limiter theo process | Chưa phù hợp cho multi-instance nếu không có store chung |
-| Signup chưa có email verification/reset qua email đầy đủ | Không coi email là đã xác minh |
+| Cổng ứng tuyển có xác minh email và khôi phục mật khẩu tạm theo hồ sơ | Tài khoản ngoài quy trình tuyển dụng cần quản trị hỗ trợ khi mất mật khẩu |
 | Chưa có Google OAuth hoàn chỉnh | Không tuyên bố hỗ trợ mọi identity provider |
 | Bằng chứng GitHub/runner với fixture cụ thể | Không chứng nhận mọi framework hay production an toàn |
 | Chưa có production deployment | Không tuyên bố sẵn sàng production |

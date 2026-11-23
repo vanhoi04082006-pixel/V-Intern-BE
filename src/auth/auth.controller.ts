@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Post,
   Req,
@@ -45,6 +46,7 @@ export class AuthController {
   @Throttle({ default: { limit: Number(process.env.THROTTLE_AUTH_PER_MIN ?? 10), ttl: 60_000 } })
   @Post('login')
   @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Login → access token + HttpOnly refresh cookie' })
   async login(
     @Body() dto: LoginDto,
@@ -60,6 +62,7 @@ export class AuthController {
   @Throttle({ default: { limit: Number(process.env.THROTTLE_AUTH_PER_MIN ?? 10), ttl: 60_000 } })
   @Post('refresh')
   @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Rotate refresh token (family reuse detection)' })
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const raw = req.cookies?.[REFRESH_COOKIE_NAME];
