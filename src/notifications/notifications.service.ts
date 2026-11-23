@@ -1,6 +1,6 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, Repository } from 'typeorm';
+import { EntityManager, In, IsNull, Repository } from 'typeorm';
 import { Notification } from './entities/notification.entity';
 import { NotificationPreference } from './entities/notification-preference.entity';
 
@@ -108,18 +108,21 @@ export class NotificationsService {
   async notifyUsers(
     userIds: string[],
     payload: NotifyUsersInput,
+    manager?: EntityManager,
   ): Promise<{ sent: number; skipped: number }> {
     const unique = [...new Set(userIds.filter(Boolean).map(id => id.toLowerCase()))];
     if (unique.length === 0) return { sent: 0, skipped: 0 };
 
     const category = payload.category ?? payload.type;
-    const rows = await this.prefs.find({ where: { userId: In(unique), category } });
+    const preferences = manager?.getRepository(NotificationPreference) ?? this.prefs;
+    const notifications = manager?.getRepository(Notification) ?? this.notifications;
+    const rows = await preferences.find({ where: { userId: In(unique), category } });
     const disabled = new Set(rows.filter((r) => !r.enabled).map((r) => r.userId.toLowerCase()));
     const allowed = unique.filter((id) => !disabled.has(id));
     const skipped = unique.length - allowed.length;
 
     if (allowed.length > 0) {
-      await this.notifications.insert(
+      await notifications.insert(
         allowed.map((userId) => ({
           userId,
           type: payload.type,

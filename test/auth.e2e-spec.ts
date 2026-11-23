@@ -466,6 +466,26 @@ describe('Platform core e2e — auth + RBAC + pagination + health', () => {
     expect(res.body.data.some((row: { targetId: string }) => row.targetId.toLowerCase() === created.body.id.toLowerCase())).toBe(true);
   });
 
+  it('lets an admin correct an invalid role and create the account with the same email', async () => {
+    const admin = await login('e2e-admin@vintern.test', 'E2e-Password-1');
+    const authorization = `Bearer ${admin.body.accessToken}`;
+    const account = {
+      email: `e2e-role-retry-${RUN}@vintern.test`,
+      username: `e2e-role-retry-${RUN}`,
+      displayName: 'E2E Role Retry',
+      password: 'E2e-Password-1',
+    };
+    const invalid = await request(apiBase()).post('/api/v1/users').set('Authorization', authorization).send({ ...account, roleCodes: ['unknown-test-role'] });
+    expect(invalid.status).toBe(404);
+    expect(invalid.body.code).toBe('ROLE_NOT_FOUND');
+    expect(await dataSource.getRepository(User).countBy({ email: account.email })).toBe(0);
+    const created = await request(apiBase()).post('/api/v1/users').set('Authorization', authorization).send({ ...account, roleCodes: ['intern'] });
+    expect(created.status).toBe(201);
+    const signedIn = await login(account.email, account.password);
+    expect(signedIn.status).toBe(200);
+    expect(signedIn.body.user.roles).toEqual(['intern']);
+  });
+
   it('notification ownership: user cannot read/mark another user’s notification', async () => {
     // e2e-intern has a welcome notification? ensure via direct DB insert if none.
     const ids = JSON.parse(
