@@ -349,7 +349,7 @@ export class RecruitmentEvaluationService {
             ? `Phỏng vấn tuyển dụng hoàn tất — bạn đã trúng tuyển vị trí ${await this.careerRoles.label(session.roleCode)}`
             : outcome === 'role_recommended' && evaluation.recommendedRole
               ? `Phỏng vấn hoàn tất — AI đề xuất khám phá ${await this.careerRoles.label(evaluation.recommendedRole!)}`
-            : outcome === 'role_recommended' ? 'Phỏng vấn hoàn tất — cần định hướng thêm, chưa có nghề thay thế đang tuyển' : 'Phỏng vấn tuyển dụng hoàn tất — kết quả chưa đạt',
+              : outcome === 'role_recommended' ? 'Phỏng vấn hoàn tất — cần thêm căn cứ để đề xuất vị trí thay thế' : 'Phỏng vấn tuyển dụng hoàn tất — kết quả chưa đạt',
       });
 
       this.logger.log(
@@ -383,7 +383,7 @@ export class RecruitmentEvaluationService {
           ? `Bạn đã vượt qua vòng phỏng vấn AI cho vị trí ${label}. Hệ thống sẽ thông báo khi bạn được phân công vào đồ án.`
           : outcome === 'role_recommended' && recommendedRole
             ? `Từ CV và câu trả lời phỏng vấn, AI đề xuất bạn khám phá ${await this.careerRoles.label(recommendedRole!)}. Xem lý do và số lượt còn lại trước khi chọn vai trò cho lần tiếp theo.`
-            : outcome === 'role_recommended' ? 'Kết quả nằm trong khoảng 50–70 điểm nhưng hiện chưa có nghề thay thế đang nhận hồ sơ. Xem nhận xét và liên hệ giảng viên để được định hướng; kết quả và số lượt vẫn được giữ.' : 'Kết quả phỏng vấn lần này dưới 50 điểm. Xem phần cần cải thiện và số lượt còn lại để chuẩn bị cho lần tiếp theo.',
+            : outcome === 'role_recommended' ? 'Kết quả nằm trong khoảng 50–70 điểm. Hệ thống chưa tìm được vị trí thay thế được cả CV và phỏng vấn hỗ trợ. Xem nhận xét để biết cần bổ sung gì.' : 'Kết quả phỏng vấn lần này dưới 50 điểm. Xem phần cần cải thiện và số lượt còn lại để chuẩn bị cho lần tiếp theo.',
       linkUrl: '/intern/onboarding/result',
     });
   }
