@@ -479,7 +479,7 @@ describe("verified public CV applications on SQL Server", () => {
       .findOneByOrFail({ id: saved.userId });
     expect(user.mustChangePassword).toBe(true);
     const jobs = await db.query(
-      "SELECT id,kind,sealedPayload,sensitive,availableAt FROM mail_outbox WHERE eventKey LIKE @0",
+      "SELECT id,kind,sealedPayload,sensitive,availableAt,createdAt FROM mail_outbox WHERE eventKey LIKE @0",
       [`booking:${result.id}:%`],
     );
     expect(jobs).toHaveLength(2);
@@ -494,6 +494,7 @@ describe("verified public CV applications on SQL Server", () => {
         text: string;
       };
     const temporaryPassword = envelope.text.match(/Mật khẩu tạm: ([\w-]+)/)![1];
+    expect(Math.abs(credentials.availableAt.getTime() - credentials.createdAt.getTime())).toBeLessThan(2000);
     expect(JSON.stringify(await apps.view(winner))).not.toContain(
       temporaryPassword,
     );

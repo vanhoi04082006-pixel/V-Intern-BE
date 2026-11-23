@@ -5,7 +5,7 @@ import { RecruitmentService } from "./recruitment.service";
 import { CareerRolesService } from '../career-roles/career-roles.service';
 
 describe("chat evaluation evidence", () => {
-  function harness(delivered = true) {
+  function harness(delivered = true, cvFacts?: Array<{ skill: string; ref: string; quote: string }>, openRoles: string[] = []) {
     const session = {
       id: "s",
       userId: "u",
@@ -51,7 +51,12 @@ describe("chat evaluation evidence", () => {
       transaction: async (work: (em: unknown) => Promise<unknown>) =>
         work({ getRepository: repo, save: async () => session }),
       getRepository: repo,
-      query: jest.fn(async (sql: string) => sql.includes("interview_conversation_turns") ? turns : []),
+      query: jest.fn(async (sql: string) => {
+        if (sql.includes("interview_conversation_turns")) return turns;
+        if (sql.includes("interview_admissions") && cvFacts) return [{ cvFactsJson: JSON.stringify({ facts: cvFacts }), roundId: 'round' }];
+        if (sql.includes("interview_slots")) return openRoles.map(roleCode => ({ roleCode }));
+        return [];
+      }),
     };
     const ai = {
       generateStructuredWithRun: jest.fn(async () => ({
@@ -104,6 +109,22 @@ describe("chat evaluation evidence", () => {
         String(q.prompt).startsWith("Bank"),
       ),
     ).toBe(false);
+  });
+  it("forwards the admitted CV with interview answers and excludes alternatives closed in the round", async () => {
+    const cvFacts = [{ skill: 'SQL', ref: 'page:1', quote: 'Wrote advanced SQL queries' }];
+    for (const openRoles of [['data_analyst'], []]) {
+      const h = harness(true, cvFacts, openRoles);
+      await expect(h.service.evaluateSession("s", {})).rejects.toThrow("STOP_AFTER_AI");
+      expect(h.ai.generateStructuredWithRun).toHaveBeenCalledWith(expect.objectContaining({
+        request: expect.objectContaining({
+          input: expect.objectContaining({
+            cvFacts,
+            answers: expect.arrayContaining([expect.objectContaining({ position: 1, answerText: 'Answer 1' })]),
+            careerCatalog: openRoles.length ? [expect.objectContaining({ code: 'data_analyst' })] : [],
+          }),
+        }),
+      }));
+    }
   });
   it("rejects missing delivered chat evidence and leaves the session retryable without calling AI", async () => {
     const h = harness(false);

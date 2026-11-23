@@ -241,7 +241,7 @@ export class ApplicationsService {
       [app.id],
     );
     const [credentialMail] = booking ? await this.db.query(
-      "SELECT TOP(1) status FROM mail_outbox WHERE eventKey=@0 OR eventKey LIKE @1 ORDER BY createdAt DESC,id",
+      "SELECT TOP(1) status,CAST(CASE WHEN sealedPayload IS NOT NULL AND expiresAt>SYSUTCDATETIME() AND status IN('dead','accepted','bounced') THEN 1 ELSE 0 END AS bit) canResend FROM mail_outbox WHERE eventKey=@0 OR eventKey LIKE @1 ORDER BY createdAt DESC,id",
       [`booking:${booking.id}:${booking.version}:credentials`, `credential-recovery:${app.id}:%`],
     ) : [];
     return {
@@ -254,6 +254,7 @@ export class ApplicationsService {
       timeline,
       booking: booking ?? null,
       credentialMailStatus: credentialMail?.status ?? null,
+      credentialCanResend: credentialMail?.canResend ?? false,
     };
   }
   async supplement(
