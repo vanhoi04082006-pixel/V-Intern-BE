@@ -1,0 +1,38 @@
+# Triển khai V-Intern
+
+Stack chạy Next.js và NestJS sau cùng một địa chỉ HTTPS. SQL Server 2019 trở lên và máy chạy grading worker được quản lý riêng. Nginx chỉ công bố cổng 80 và 443. API nhận địa chỉ IP từ một lớp Nginx nên cấu hình này dùng `TRUST_PROXY_HOPS=1`.
+
+## Chuẩn bị bản phát hành
+
+1. Chọn commit FE và BE đã chạy bộ kiểm thử cùng nhau. Build hai Dockerfile và lưu image bằng tag commit hoặc digest. Khi build FE, đặt `NEXT_PUBLIC_API_BASE_URL=/api/v1` và `NEXT_PUBLIC_APP_URL` theo URL HTTPS. Cấu hình API đi qua cùng origin để đăng nhập, cookie refresh và đường dẫn callback hoạt động.
+2. Chuẩn bị SQL Server, database đã tạo sẵn, tài khoản ứng dụng, bản sao lưu và chứng thư TLS của SQL Server. SQL Server phải chấp nhận kết nối TLS theo tên `DB_HOST` mà container nhìn thấy. Cấp quyền chạy migration cho tài khoản triển khai và quyền vận hành cần thiết cho tài khoản ứng dụng.
+3. Tạo `api.env` và `release.env` từ hai tệp mẫu. Điền secret trong hệ thống lưu trữ bí mật. Đặt `CORS_ORIGINS`, `FRONTEND_ORIGIN` và `PUBLIC_WEB_ORIGIN` theo cùng URL HTTPS. Gắn thư mục chứa `fullchain.pem` và `privkey.pem` của domain vào `VINTERN_TLS_DIRECTORY`. Cấu hình GitHub OAuth và webhook theo các route đã đăng ký trên GitHub.
+4. Kiểm tra Compose trước khi chạy. Lệnh `config --quiet` tránh in cấu hình chứa secret.
+
+```sh
+docker compose --env-file release.env config --quiet
+docker compose --env-file release.env pull
+```
+
+## Khởi tạo dữ liệu
+
+NestJS chạy với `synchronize: false` và `migrationsRun: false`. Chạy migration từ image đã chọn trong cửa sổ triển khai. Cấp thông tin đăng nhập cho tài khoản triển khai từ secret store nếu khác tài khoản ứng dụng.
+
+```sh
+docker compose --env-file release.env run --rm --no-deps api node node_modules/typeorm/cli.js migration:show -d dist/database/data-source.js
+docker compose --env-file release.env run --rm --no-deps api node node_modules/typeorm/cli.js migration:run -d dist/database/data-source.js
+```
+
+Với database mới, chạy `node dist/scripts/bootstrap-admin.js` trong container API một lần với `BOOTSTRAP_ADMIN_EMAIL` và `BOOTSTRAP_ADMIN_PASSWORD` được cấp vào tiến trình bootstrap. Lệnh giữ nguyên người dùng đã tồn tại. Các dữ liệu tuyển dụng và lịch phỏng vấn được cấu hình bằng tài khoản quản trị. Sau khi điền SMTP và khóa mã hóa thư, đặt `MAIL_WORKER_ENABLED=true` và `APPLICATION_WORKER_ENABLED=true` trên instance vận hành các hàng đợi tuyển dụng.
+
+Để đưa sáu mini project vào đúng database, chạy preview trước. Thay `VIntern` bằng tên database thực tế. Gói khởi tạo công khai gồm đề bài, README, dữ liệu giả và test công khai. Cờ assessment chỉ bổ sung bộ nghiệm thu cho bản gốc đủ điều kiện và giữ nguyên mẫu đã được người dùng chỉnh sửa.
+
+```sh
+docker compose --env-file release.env run --rm --no-deps api node dist/scripts/seed-mini-projects.js --expect-database=VIntern
+docker compose --env-file release.env run --rm --no-deps api node dist/scripts/seed-mini-projects.js --expect-database=VIntern --apply --with-assessments
+docker compose --env-file release.env up -d --wait
+```
+
+## Kiểm tra và quay lui
+
+Kiểm tra HTTPS, `/api/v1/health`, đăng nhập và tải lại trang ở cả ba vai trò, thư viện mẫu và ZIP, rồi kiểm tra email, OAuth GitHub, webhook, AI và grader bằng một lượt trên staging. Quay lui bằng cặp image digest trước đó nếu schema vẫn tương thích. Với thay đổi schema không tương thích, phục hồi bản sao lưu đã xác minh theo quy trình SQL Server.

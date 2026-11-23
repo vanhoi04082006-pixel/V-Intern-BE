@@ -208,3 +208,7 @@ CI `backend-ci` chạy lint → unit → build → SQL Server 2019 disposable �
 | Phạm vi | Local + CI; chưa production |
 
 > Repository nội bộ. Thông tin đăng nhập, khóa, `.env` và cấu hình provider được bàn giao qua kênh riêng.
+
+## Triển khai production
+
+Cấu hình reverse proxy HTTPS, SQL Server, migration và cài thư viện mẫu nằm trong [hướng dẫn triển khai](deploy/README.md).

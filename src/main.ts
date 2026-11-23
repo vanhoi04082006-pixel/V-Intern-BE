@@ -16,6 +16,7 @@ async function bootstrap(): Promise<void> {
     rawBody: true,
     logger: ['error', 'warn', 'log'],
   });
+  app.set('trust proxy', config.trustProxyHops);
   app.useBodyParser('json', { limit: '1mb' });
   app.use(normalizeBodyParserError);
 

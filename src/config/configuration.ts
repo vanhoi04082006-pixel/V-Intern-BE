@@ -6,6 +6,7 @@ export interface AppConfig {
   port: number;
   env: string;
   isProduction: boolean;
+  trustProxyHops: number;
   db: {
     host: string;
     port: number;
@@ -73,10 +74,15 @@ export function appConfig(env: NodeJS.ProcessEnv): AppConfig {
   if (dbPassword.length === 0) {
     throw new Error('CONFIG ERROR: DB_PASSWORD is empty. Refusing to boot.');
   }
+  const trustProxyHops = Number(env.TRUST_PROXY_HOPS ?? 0);
+  if (!Number.isInteger(trustProxyHops) || trustProxyHops < 0 || trustProxyHops > 5) {
+    throw new Error("CONFIG ERROR: TRUST_PROXY_HOPS must be an integer from 0 to 5.");
+  }
   return {
     port: Number(env.PORT ?? 8080),
     env: env.NODE_ENV ?? 'development',
     isProduction: (env.NODE_ENV ?? 'development') === 'production',
+    trustProxyHops,
     db: {
       host: env.DB_HOST ?? 'localhost',
       port: Number(env.DB_PORT ?? 1433),
