@@ -45,6 +45,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  production-config:
+    name: Production Compose and Nginx configuration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate production reverse proxy stack
+        working-directory: deploy
+        env:
+          VINTERN_API_IMAGE: local/vintern-api:ci
+          VINTERN_WEB_IMAGE: local/vintern-web:ci
+          VINTERN_API_ENV_FILE: ./api.env.example
+        run: |
+          set -euo pipefail
+          certs="$(mktemp -d)"
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=vintern-ci.test \
+            -keyout "$certs/privkey.pem" -out "$certs/fullchain.pem" >/dev/null 2>&1
+          export VINTERN_TLS_DIRECTORY="$certs"
+          docker compose config --quiet
+          docker run --rm --add-host api:127.0.0.1 --add-host web:127.0.0.1 \
+            -v "$PWD/nginx.conf:/etc/nginx/conf.d/default.conf:ro" \
+            -v "$certs:/etc/nginx/certs:ro" nginx:1.28-alpine nginx -t
   sqlserver-2019-release-gate:
     name: Backend + SQL Server 2019 release gate
     runs-on: ubuntu-latest
