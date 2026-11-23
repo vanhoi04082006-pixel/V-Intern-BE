@@ -26,7 +26,7 @@ function describeMail(content: MailContent): MailDetails {
       };
     case 'schedule':
       return {
-        title: 'Lịch phỏng vấn của bạn', action: 'Xem hồ sơ ứng tuyển',
+        title: 'Lịch phỏng vấn của bạn', action: 'Đăng nhập V-Intern',
         intro: 'V-Intern đã xác nhận lịch phỏng vấn của bạn. Thông tin đăng nhập được gửi trong một email riêng.',
         facts: [['Vai trò', content.role], ['Thời gian', content.when]],
         guidance: 'Chuẩn bị CV, máy tính và kết nối mạng ổn định. Nếu đến trễ từ 15 phút khi chưa bắt đầu, hồ sơ sẽ được hoãn sang đợt sau.',
@@ -58,7 +58,7 @@ function describeMail(content: MailContent): MailDetails {
       };
     case 'cv-rejected':
       return {
-        title: 'Kết quả sàng lọc CV', action: 'Xem hồ sơ ứng tuyển',
+        title: 'Kết quả sàng lọc CV', action: 'Về trang ứng tuyển',
         intro: 'Hồ sơ của bạn chưa qua vòng sàng lọc CV.',
         facts: [['Lý do và góp ý', content.reason]],
       };

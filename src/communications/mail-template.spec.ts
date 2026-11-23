@@ -14,6 +14,7 @@ describe('V-Intern mail boundaries', () => {
     const result = renderMail({ kind: 'schedule', name: '<img src=x onerror=alert(1)>', role: 'Backend', when: '25/10/2026 09:00 · Asia/Ho_Chi_Minh', ctaPath: '/login' }, 'http://localhost:3001');
     expect(result.html).toContain('&lt;img'); expect(result.html).not.toContain('<img');
     expect(result.text).toContain('15 phút'); expect(result.subject).toContain('Lịch phỏng vấn');
+    expect(result.text).toContain('Đăng nhập V-Intern: http://localhost:3001/login');
     expect(result.html).toContain('name="viewport"');
   });
   it.each(['https://evil.test/login', '//evil.test/login', '/\\evil.test', '/login\r\nBcc:x'])('rejects off-origin or injected CTA %s', ctaPath => {
@@ -21,12 +22,12 @@ describe('V-Intern mail boundaries', () => {
   });
   it.each<[MailContent['kind'], string]>([
     ['verify', 'Xác minh và theo dõi hồ sơ'],
-    ['schedule', 'Xem hồ sơ ứng tuyển'],
+    ['schedule', 'Đăng nhập V-Intern'],
     ['credentials', 'Đăng nhập V-Intern'],
     ['existing-account', 'Đăng nhập V-Intern'],
     ['cancelled', 'Theo dõi hồ sơ'],
     ['github-invitation', 'Xem lời mời trong V-Intern'],
-    ['cv-rejected', 'Xem hồ sơ ứng tuyển'],
+    ['cv-rejected', 'Về trang ứng tuyển'],
   ])('renders %s in the shared frame with a task-specific action', (kind, action) => {
     const mail = renderMail({ kind, name: 'Ứng viên', ctaPath: '/apply?view=a&step=b' }, 'https://vintern.test');
     expect(mail.html).toContain('Sổ tay hành trình');
