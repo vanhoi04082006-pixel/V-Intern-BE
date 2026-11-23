@@ -214,6 +214,16 @@ describe('Platform core e2e — auth + RBAC + pagination + health', () => {
     expect(res.body.code).toBe('INVALID_CREDENTIALS');
   });
 
+  it('requires JSON on the login endpoint before creating a session cookie', async () => {
+    const response = await request(apiBase()).post('/api/v1/auth/login').type('form').send({
+      email: 'e2e-admin@vintern.test',
+      password: 'E2e-Password-1',
+    });
+    expect(response.status).toBe(415);
+    expect(response.body.code).toBe('UNSUPPORTED_MEDIA_TYPE');
+    expect(response.headers['set-cookie']).toBeUndefined();
+  });
+
   it('locked user → 403 ACCOUNT_LOCKED', async () => {
     // create + lock a disposable user via the API (admin token)
     const admin = await login('e2e-admin@vintern.test', 'E2e-Password-1');
