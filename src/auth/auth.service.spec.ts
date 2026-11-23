@@ -38,6 +38,7 @@ function makeUser(overrides: Partial<User> = {}): User {
     username: 'user',
     displayName: 'Test User',
     passwordHash: '',
+    authVersion: 0,
     status: 'active',
     lastLoginAt: null,
     createdAt: new Date('2025-01-01T00:00:00Z'),
@@ -65,6 +66,7 @@ function makeExistingToken(overrides: Partial<Record<string, unknown>> = {}) {
 interface HarnessMocks {
   usersFindByEmail: jest.Mock;
   usersFindActiveById: jest.Mock;
+  lockedUserFindOne: jest.Mock;
   auditRecord: jest.Mock;
   refreshFindOne: jest.Mock;
   refreshInsert: jest.Mock;
@@ -76,6 +78,7 @@ function build(harness: Partial<HarnessMocks> = {}): { service: AuthService; moc
   const mocks: HarnessMocks = {
     usersFindByEmail: jest.fn(),
     usersFindActiveById: jest.fn(),
+    lockedUserFindOne: jest.fn().mockResolvedValue(makeUser()),
     auditRecord: jest.fn().mockResolvedValue(undefined),
     refreshFindOne: jest.fn(),
     refreshInsert: jest.fn().mockResolvedValue(undefined),
@@ -105,13 +108,15 @@ function build(harness: Partial<HarnessMocks> = {}): { service: AuthService; moc
 
   const refreshRepo = {
     findOne: mocks.refreshFindOne,
-    insert: mocks.refreshInsert,
     update: mocks.refreshUpdate,
     manager: {
       transaction: jest.fn(async (cb: (em: unknown) => Promise<unknown>) =>
         cb({
           query: mocks.lockQuery,
-          findOne: mocks.refreshFindOne,
+          findOne: jest.fn((entity: typeof User | typeof RefreshToken, options: unknown) =>
+            entity === User ? mocks.lockedUserFindOne(options) : mocks.refreshFindOne(options),
+          ),
+          insert: jest.fn((entity: typeof RefreshToken, data: unknown) => mocks.refreshInsert(data)),
           save: jest.fn(async () => ({ id: 'rt-2' })),
           update: jest.fn((_entity, criteria, values) => mocks.refreshUpdate(criteria, values)),
           create: jest.fn((_: unknown, data: Record<string, unknown>) => ({ ...data })),
@@ -192,12 +197,19 @@ describe('AuthService', () => {
       findByEmailReturning(makeUser({ passwordHash, status: 'deleted' }))(h);
       await expectCode(h.service.login({ email: 'user@vintern.edu.vn', password: PASSWORD }, null, null), 'ACCOUNT_DELETED', 403);
     });
+
+    it('discards verified credentials superseded by a password or account status change before session issuance', async () => {
+      const h = build({ lockedUserFindOne: jest.fn().mockResolvedValue(makeUser({ authVersion: 1 })) });
+      findByEmailReturning(makeUser({ passwordHash, authVersion: 0 }))(h);
+      await expectCode(h.service.login({ email: 'user@vintern.edu.vn', password: PASSWORD }, null, null), 'INVALID_CREDENTIALS', 401);
+      expect(h.mocks.refreshInsert).not.toHaveBeenCalled();
+    });
   });
 
   describe('refresh (rotation + family reuse detection)', () => {
     it('valid token → rotated: new token in SAME family (transactional)', async () => {
       const h = build({
-        usersFindActiveById: jest.fn().mockResolvedValue(makeUser({ passwordHash })),
+        lockedUserFindOne: jest.fn().mockResolvedValue(makeUser({ passwordHash })),
       });
       h.mocks.refreshFindOne.mockResolvedValue(makeExistingToken());
 

@@ -1,12 +1,13 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { FindOneOptions, In, IsNull, Repository } from 'typeorm';
 import { hash } from 'bcryptjs';
 import { User, UserStatus } from './entities/user.entity';
 import { Role } from '../rbac/entities/role.entity';
 import { UserRole } from '../rbac/entities/user-role.entity';
 import { ActivityService } from '../audit/activity.service';
 import { AuditService } from '../audit/audit.service';
+import { RefreshToken } from '../auth/entities/refresh-token.entity';
 import { isUniqueViolation } from '../common/utils/db-errors';
 import { PermissionsService } from '../rbac/permissions.service';
 import { toUserResponse, UserResponse } from './user-response';
@@ -68,7 +69,11 @@ export class UsersService {
   }
 
   async getOne(id: string): Promise<User> {
-    const user = await this.users.findOne({ where: { id } });
+    return this.requireUser(this.users, { where: { id } });
+  }
+
+  private async requireUser(repository: Repository<User>, options: FindOneOptions<User>): Promise<User> {
+    const user = await repository.findOne(options);
     if (!user) {
       throw new NotFoundException({
         statusCode: 404,
@@ -191,9 +196,15 @@ export class UsersService {
         message: 'You cannot lock or delete your own account.',
       });
     }
-    const user = await this.getOne(id);
+    const user = await this.users.manager.transaction(async (em) => {
+      const current = await this.requireUser(em.getRepository(User), { where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (current.status !== status) {
+        await em.update(User, id, { status, authVersion: current.authVersion + 1 });
+        await em.update(RefreshToken, { userId: id, revokedAt: IsNull() }, { revokedAt: new Date() });
+      }
+      return current;
+    });
     const from = user.status;
-    await this.users.update(id, { status });
     await this.audit.record({
       actorId: ctx.actorId ?? null,
       action: 'user.status_changed',

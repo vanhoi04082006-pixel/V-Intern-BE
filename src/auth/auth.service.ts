@@ -108,7 +108,6 @@ export class AuthService {
       });
     }
 
-    enforceTemporaryPassword(user, true);
     return this.issueSession(user, ip, ua);
   }
 
@@ -119,13 +118,21 @@ export class AuthService {
     ua: string | null,
   ): Promise<LoginResult> {
     const refreshToken = randomBytes(REFRESH_TOKEN_BYTES).toString('base64url');
-    await this.refreshTokens.insert({
-      userId: user.id,
-      tokenHash: this.sha256(refreshToken),
-      familyId: randomUUID(),
-      expiresAt: new Date(Date.now() + this.refreshTtlMs()),
-      createdByIp: ip,
-      userAgent: ua,
+    const sessionUser = await this.refreshTokens.manager.transaction(async (em) => {
+      const current = await this.findActiveUserForSession(em, user.id);
+      if (!current || current.authVersion !== user.authVersion) {
+        throw new UnauthorizedException(AuthService.GENERIC_401);
+      }
+      enforceTemporaryPassword(current, true);
+      await em.insert(RefreshToken, {
+        userId: current.id,
+        tokenHash: this.sha256(refreshToken),
+        familyId: randomUUID(),
+        expiresAt: new Date(Date.now() + this.refreshTtlMs()),
+        createdByIp: ip,
+        userAgent: ua,
+      });
+      return current;
     });
     await this.users.touchLastLogin(user.id);
     await this.audit.record({
@@ -137,10 +144,15 @@ export class AuthService {
       userAgent: ua,
     });
     return {
-      accessToken: await this.signAccessToken(user),
+      accessToken: await this.signAccessToken(sessionUser),
       refreshToken,
-      user: await this.permissions.buildPrincipal(user),
+      user: await this.permissions.buildPrincipal(sessionUser),
     };
+  }
+
+  /** Serialize session creation with credential/status updates before writing refresh tokens. */
+  private findActiveUserForSession(em: EntityManager, id: string): Promise<User | null> {
+    return em.findOne(User, { where: { id, status: 'active' }, lock: { mode: 'pessimistic_write' } });
   }
 
   /**
@@ -170,6 +182,7 @@ export class AuthService {
       await this.refreshTokens.manager.transaction<RefreshOutcome>(
         async (em) => {
           await this.lockRefreshFamily(em, hint.familyId);
+          const user = await this.findActiveUserForSession(em, hint.userId);
           // The pre-transaction lookup identifies the lock only. Validate fresh SQL state
           // after acquiring it; rotation, replay and logout share this family lock.
           const existing = await em.findOne(RefreshToken, {
@@ -201,7 +214,6 @@ export class AuthService {
               message: "Refresh token expired.",
             };
           }
-          const user = await this.users.findActiveById(existing.userId);
           if (!user || user.mustChangePassword && (!user.temporaryPasswordExpiresAt || user.temporaryPasswordExpiresAt <= new Date())) {
             await em.update(
               RefreshToken,
@@ -272,8 +284,8 @@ export class AuthService {
     enforceTemporaryPassword(user, true);
     const nextHash = await hash(newPassword, BCRYPT_ROUNDS);
     await this.refreshTokens.manager.transaction(async em => {
-      const changed = await em.query('UPDATE users SET passwordHash=@1,mustChangePassword=0,temporaryPasswordExpiresAt=NULL,authVersion=authVersion+1,updatedAt=SYSUTCDATETIME() OUTPUT inserted.id WHERE id=@0 AND passwordHash=@2 AND status=\'active\'', [userId, nextHash, user.passwordHash]);
-      if (!changed.length) throw new ConflictException('Mật khẩu vừa được thay đổi. Hãy đăng nhập lại.');
+      const changed = await em.query('UPDATE users SET passwordHash=@1,mustChangePassword=0,temporaryPasswordExpiresAt=NULL,authVersion=authVersion+1,updatedAt=SYSUTCDATETIME() OUTPUT inserted.id WHERE id=@0 AND passwordHash=@2 AND authVersion=@3 AND status=\'active\'', [userId, nextHash, user.passwordHash, user.authVersion]);
+      if (!changed.length) throw new ConflictException('Phiên xác thực đã thay đổi. Hãy đăng nhập lại.');
       await em.update(RefreshToken, { userId, revokedAt: IsNull() }, { revokedAt: new Date() });
     });
     await this.audit.record({ actorId: userId, action: 'auth.password_changed', targetType: 'user', targetId: userId });

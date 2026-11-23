@@ -49,6 +49,7 @@ flowchart LR
 - Refresh cookie là **HttpOnly**, rotate theo family và phát hiện replay.
 - Refresh/callback đến muộn không được hồi sinh phiên hoặc connection đã thu hồi.
 - Logout thu hồi phía server; không chỉ xóa state trên UI.
+- Đổi mật khẩu hoặc chuyển trạng thái tài khoản thu hồi các phiên hiện có. Kích hoạt lại tài khoản yêu cầu đăng nhập mới.
 
 ### GitHub token
 

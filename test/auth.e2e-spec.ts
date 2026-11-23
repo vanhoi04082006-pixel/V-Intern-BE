@@ -239,6 +239,34 @@ describe('Platform core e2e — auth + RBAC + pagination + health', () => {
     expect(res.body.code).toBe('ACCOUNT_LOCKED');
   });
 
+  it('reactivated user signs in with a fresh session after an account status change', async () => {
+    const credentials = { email: `e2e-reactivated-${RUN}@vintern.test`, password: 'E2e-Password-1' };
+    const admin = await login('e2e-admin@vintern.test', 'E2e-Password-1');
+    const authorization = `Bearer ${admin.body.accessToken}`;
+    const created = await request(apiBase()).post('/api/v1/users').set('Authorization', authorization).send({
+      ...credentials,
+      username: `e2e-reactivated-${RUN}`,
+      displayName: 'E2E Reactivated',
+      roleCodes: ['intern'],
+    });
+    expect(created.status).toBe(201);
+    const original = await login(credentials.email, credentials.password);
+    expect(original.status).toBe(200);
+    const cookie = (original.headers['set-cookie'] as unknown as string[])[0].split(';')[0];
+
+    for (const status of ['locked', 'active']) {
+      const changed = await request(apiBase()).patch(`/api/v1/users/${created.body.id}/status`).set('Authorization', authorization).send({ status });
+      expect(changed.status).toBe(200);
+    }
+
+    const previousAccess = await request(apiBase()).get('/api/v1/auth/me').set('Authorization', `Bearer ${original.body.accessToken}`);
+    expect(previousAccess.status).toBe(401);
+    const previousRefresh = await request(apiBase()).post('/api/v1/auth/refresh').set('Cookie', cookie);
+    expect(previousRefresh.status).toBe(401);
+    const updated = await login(credentials.email, credentials.password);
+    expect(updated.status).toBe(200);
+  });
+
   it('refresh rotates; replaying the OLD cookie revokes the family (401 REFRESH_REUSE)', async () => {
     const first = await login('e2e-admin@vintern.test', 'E2e-Password-1');
     const cookie = (first.headers['set-cookie'] as unknown as string[])[0].split(';')[0];
