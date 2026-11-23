@@ -62,7 +62,7 @@ export async function loadReplacementContext(
     JOIN assignments a ON a.internId=i.internId AND a.sessionId=i.sessionId AND a.projectId=t.projectId AND a.status='active'
     JOIN internship_sessions se ON se.id=i.sessionId AND se.status='active'
     JOIN projects p ON p.id=a.projectId AND p.status='active'
-    JOIN recruitment_profiles rp ON rp.userId=i.internId AND rp.status='passed'
+    JOIN recruitment_profiles rp ON rp.userId=i.internId AND rp.status='passed' AND rp.orientationPending=0
     LEFT JOIN project_members pm ON pm.projectId=a.projectId AND pm.userId=i.internId
     JOIN career_roles cr ON cr.code=COALESCE(pm.roleInProject,rp.selectedRole) AND cr.status='published'
     WHERE i.id=@0 AND i.status='active' AND i.recommendReplacement=1`,

@@ -7,9 +7,11 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { randomUUID } from "node:crypto";
 import { DataSource } from "typeorm";
+import { AiProviderTimeoutError, isRetryableAiError } from "../ai/ai-errors";
 import { ApplicationsService } from "./applications.service";
 import { IntakeAgents } from "./intake-agents.service";
 import { InterviewBookingsService } from "./interview-bookings.service";
+import { CvScreeningService } from "./cv-screening.service";
 @Injectable()
 export class ApplicationWorkflow
   implements OnApplicationBootstrap, OnModuleDestroy
@@ -23,6 +25,7 @@ export class ApplicationWorkflow
     private readonly apps: ApplicationsService,
     private readonly agents: IntakeAgents,
     private readonly bookings: InterviewBookingsService,
+    private readonly screening?: CvScreeningService,
   ) {}
   onApplicationBootstrap() {
     if (
@@ -77,6 +80,14 @@ export class ApplicationWorkflow
           [app.roundId],
         );
         if (!round) throw Error("ROUND_CLOSED");
+        const policy = await this.screening?.latest(app.roundId);
+        if (policy) {
+          const result = await this.screening!.screen(round.ownerId, lease, app, policy);
+          if (result === 'cv_rejected' || result === 'stale') return 1;
+          if (result === 'needs_information') {
+            return await this.finish(app.id, lease, result, 'Chưa đủ dữ liệu để chấm CV. Vui lòng nộp lại bản PDF có văn bản hoặc DOCX hợp lệ.');
+          }
+        }
         const roles = await this.bookings.recruitingRoles(app.roundId);
         if (!roles.length)
           return await this.finish(
@@ -172,6 +183,13 @@ export class ApplicationWorkflow
           );
         return 1;
       } catch (error) {
+        if ((error instanceof AiProviderTimeoutError || isRetryableAiError(error)) && app.processingAttempt < 2) {
+          await this.db.query(
+            "UPDATE cv_applications SET leaseToken=NULL,leaseUntil=DATEADD(second,CAST(@2 AS int),SYSUTCDATETIME()),processingAttempt=processingAttempt+1,updatedAt=SYSUTCDATETIME() WHERE id=@0 AND leaseToken=@1",
+            [app.id, lease, 30 * (app.processingAttempt + 1)],
+          );
+          return 1;
+        }
         const code =
           error instanceof Error &&
           "code" in error &&

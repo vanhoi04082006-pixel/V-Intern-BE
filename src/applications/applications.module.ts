@@ -13,6 +13,7 @@ import {
 } from "./applications.controller";
 import { ApplicationsService } from "./applications.service";
 import { CvStorage } from "./cv-storage";
+import { CvScreeningService } from "./cv-screening.service";
 import { RecruitmentRoundsService } from "./recruitment-rounds.service";
 @Module({
   imports: [CommunicationsModule, RbacModule, AiModule, RecruitmentModule],
@@ -20,12 +21,13 @@ import { RecruitmentRoundsService } from "./recruitment-rounds.service";
   providers: [
     ApplicationsService,
     CvStorage,
+    CvScreeningService,
     RecruitmentRoundsService,
     IntakeAgents,
     InterviewBookingsService,
     ApplicationWorkflow,
     ApplicationCredentialRecovery,
   ],
-  exports: [ApplicationsService],
+  exports: [ApplicationsService, CvStorage],
 })
 export class ApplicationsModule {}

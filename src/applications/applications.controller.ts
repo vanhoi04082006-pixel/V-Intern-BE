@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -37,6 +38,7 @@ import { ApplicationWorkflow } from "./application-workflow.service";
 import { ApplicationsService } from "./applications.service";
 import { RecruitmentRoundsService } from "./recruitment-rounds.service";
 import { ApplicationCredentialRecovery } from "./application-credential-recovery.service";
+import { CvScreeningService } from "./cv-screening.service";
 type Upload = { buffer: Buffer; mimetype: string; originalname: string };
 const candidateCookie = "vintern_candidate";
 const fileLimit = {
@@ -53,8 +55,15 @@ const fileLimit = {
 export class ApplicationsController {
   constructor(
     private readonly apps: ApplicationsService,
+    private readonly bookings: InterviewBookingsService,
     private readonly rounds: RecruitmentRoundsService,
   ) {}
+  @Post("me/resend-credentials")
+  @Throttle({ default: { limit: 3, ttl: 60000 } })
+  async resendCandidateCredentials(@Req() req: Request) {
+    const application = await this.apps.candidate(req.cookies?.[candidateCookie]);
+    return this.bookings.resendCurrentCredentials(application.id);
+  }
   @Get("rounds") roundsList() {
     return this.rounds.publicRounds();
   }
@@ -143,7 +152,25 @@ export class RecruitmentRoundsController {
     private readonly bookings: InterviewBookingsService,
     private readonly credentialRecovery: ApplicationCredentialRecovery,
     private readonly workflow: ApplicationWorkflow,
+    private readonly screening: CvScreeningService,
   ) {}
+  @Get(":id/cv-rubric") async rubric(@CurrentUser("userId") actor: string, @Param("id", ParseUUIDPipe) id: string) {
+    await this.rounds.authorize(actor, id);
+    return (await this.screening.latest(id)) ?? {};
+  }
+  @Post(":id/cv-rubric") async publishRubric(@CurrentUser("userId") actor: string, @Param("id", ParseUUIDPipe) id: string, @Body() body: unknown) {
+    await this.rounds.authorize(actor, id);
+    return this.screening.publish(id, actor, body);
+  }
+  @Post(":id/cv-rubric/preview")
+  @Throttle({ default: { limit: 6, ttl: 60000 } })
+  @UseInterceptors(FileInterceptor("cv", { limits: { ...fileLimit.limits, fieldSize: 14000 } }))
+  async previewRubric(@CurrentUser("userId") actor: string, @Param("id", ParseUUIDPipe) id: string, @UploadedFile() file: Upload | undefined, @Body("rubric") raw: string) {
+    await this.rounds.authorize(actor, id);
+    let body: unknown;
+    try { body = JSON.parse(raw); } catch { throw new BadRequestException("Quy chuẩn không hợp lệ."); }
+    return this.screening.preview(actor, id, body, file);
+  }
   @Get() list(@CurrentUser("userId") actor: string) {
     return this.rounds.list(actor);
   }

@@ -9,7 +9,7 @@ export async function eligibleReplacementCandidates(
   if (ids.length > 20) throw Error("REPLACEMENT_CANDIDATE_BATCH_EXCEEDED");
   return db.query(
     `SELECT u.id,u.displayName FROM users u
-    JOIN recruitment_profiles rp ON rp.userId=u.id AND rp.status='passed' AND rp.selectedRole=@${ids.length}
+    JOIN recruitment_profiles rp ON rp.userId=u.id AND rp.status='passed' AND rp.orientationPending=0 AND rp.selectedRole=@${ids.length}
     JOIN career_roles cr ON cr.code=rp.selectedRole AND cr.status='published'
     WHERE u.id IN(${ids.map((_, i) => "@" + i).join(",")}) AND u.status='active'
     AND EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.roleId WHERE ur.userId=u.id AND r.code='intern')

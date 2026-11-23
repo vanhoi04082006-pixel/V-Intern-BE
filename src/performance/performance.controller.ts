@@ -1,4 +1,5 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe, Query, Res, StreamableFile } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/permissions.decorator';
@@ -44,6 +45,16 @@ export class PerformanceController {
   @RequirePermissions('performance.view')
   async studentDetail(@CurrentUser('userId') userId: string, @Param('userId', ParseUUIDPipe) targetUserId: string, @Query() query: PerformanceDirectoryQueryDto) {
     return this.detail.get({ userId, isAdmin: await this.permissionsService.hasRole(userId, 'admin') }, targetUserId, query);
+  }
+
+  @Get('interns/:userId/cv')
+  @RequirePermissions('performance.view')
+  async studentCv(@CurrentUser('userId') userId: string, @Param('userId', ParseUUIDPipe) target: string, @Res({ passthrough: true }) res: Response) {
+    const cv = await this.detail.cv({ userId, isAdmin: await this.permissionsService.hasRole(userId, 'admin') }, target);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-CV-Format', cv.format);
+    return new StreamableFile(cv.bytes, { type: 'application/octet-stream', disposition: `attachment; filename="cv.${cv.format}"` });
   }
 }
 

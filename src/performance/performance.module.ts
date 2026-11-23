@@ -14,11 +14,13 @@ import { PerformanceController, PerformanceInternController } from './performanc
 import { PerformanceService } from './performance.service';
 import { PerformanceDirectoryService } from './performance-directory.service';
 import { StudentDetailService } from './student-detail.service';
+import { ApplicationsModule } from '../applications/applications.module';
 
 /** Phase 5 — Performance read model (spec 16-21): deterministic, DB-facts only. */
 @Module({
   imports: [
     RbacModule,
+    ApplicationsModule,
     TypeOrmModule.forFeature([
       Assignment,
       InternshipSession,

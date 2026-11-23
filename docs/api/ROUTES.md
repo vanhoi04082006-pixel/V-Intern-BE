@@ -217,7 +217,6 @@
 
 | Method | Route | Thao tác | Body |
 |---|---|---|---|
-| POST | `/api/v1/auth/register` | Create an intern-only account; login separately to start recruitment | [RegisterDto](SCHEMAS.md#registerdto) |
 | POST | `/api/v1/auth/login` | Login → access token + HttpOnly refresh cookie | [LoginDto](SCHEMAS.md#logindto) |
 | POST | `/api/v1/auth/refresh` | Rotate refresh token (family reuse detection) | — |
 | POST | `/api/v1/auth/logout` | Revoke refresh token + clear cookie (204) | — |

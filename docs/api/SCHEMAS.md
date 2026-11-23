@@ -55,7 +55,6 @@ Sinh từ cùng OpenAPI lúc **2026-10-25T11:28:15.060Z**, Backend M02 61a7318. 
 - [ParticipationResolveDto](#participationresolvedto)
 - [ProjectRoleSlotDto](#projectroleslotdto)
 - [QuestionContentDto](#questioncontentdto)
-- [RegisterDto](#registerdto)
 - [ReplacementApprovalDto](#replacementapprovaldto)
 - [ReplacementPreviewDto](#replacementpreviewdto)
 - [RepositoryAccessRetryDto](#repositoryaccessretrydto)
@@ -483,11 +482,6 @@ Sinh từ cùng OpenAPI lúc **2026-10-25T11:28:15.060Z**, Backend M02 61a7318. 
 | requiredCount | number | Có | minimum: 1; maximum: 50 |
 
 ## QuestionContentDto
-
-| Field | Kiểu | Bắt buộc | Giới hạn / ý nghĩa |
-|---|---|---|---|
-
-## RegisterDto
 
 | Field | Kiểu | Bắt buộc | Giới hạn / ý nghĩa |
 |---|---|---|---|

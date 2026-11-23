@@ -354,7 +354,7 @@ jobs:
           npm run test:e2e -- --testRegex=template-materials-migration.sql-spec.ts$
 
       # ── Migration rollback verification (spec 16 + Phase 6 §79) ────────
-      - name: CV, scheduled booking and SMTP outbox — dedicated SQL 2019 database
+      - name: CV and scheduled booking — dedicated SQL 2019 database
         env:
           DB_NAME: VIntern_E2E_CI_${{ github.run_id }}_${{ github.run_attempt }}96
           E2E_DB_NAME: VIntern_E2E_CI_${{ github.run_id }}_${{ github.run_attempt }}96
@@ -365,7 +365,19 @@ jobs:
           set -euo pipefail
           npm run db:create:e2e
           npm run migration:run
-          npm run test:e2e -- --testRegex='(applications|communications|scheduled-interviews|credential-recovery).sql-spec.ts$'
+          npm run test:e2e -- --testRegex='(applications|scheduled-interviews|credential-recovery).sql-spec.ts$'
+      - name: SMTP outbox — isolated SQL 2019 queue
+        env:
+          DB_NAME: VIntern_E2E_CI_${{ github.run_id }}_${{ github.run_attempt }}112
+          E2E_DB_NAME: VIntern_E2E_CI_${{ github.run_id }}_${{ github.run_attempt }}112
+          DB_ADMIN_USERNAME: sa
+          DB_ADMIN_PASSWORD: ${{ env.SA_PASSWORD }}
+          DB_PASSWORD: ${{ env.APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          npm run db:create:e2e
+          npm run migration:run
+          npm run test:e2e -- --testRegex='communications.sql-spec.ts$'
 
       - name: G5 invitations and SMTP — isolated outbox database
         env:

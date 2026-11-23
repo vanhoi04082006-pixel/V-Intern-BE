@@ -251,6 +251,9 @@ export class AssignmentsService {
         });
       }
 
+      if (recruitmentProfile.orientationPending) {
+        throw new ConflictException({ code: 'ORIENTATION_REQUIRED', message: 'Sinh viên cần đạt bài kiểm tra nội quy trước khi nhận dự án.' });
+      }
       const role = input.role?.trim() || undefined;
       if (role && role !== 'intern' && recruitmentProfile.selectedRole !== role) {
         throw new ConflictException({ statusCode: 409, code: 'INTERVIEW_ROLE_MISMATCH', message: 'Assigned role must match the passed recruitment role.' });

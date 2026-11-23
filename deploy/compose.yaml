@@ -8,6 +8,8 @@ services:
       NODE_ENV: production
       PORT: "8080"
       TRUST_PROXY_HOPS: "1"
+    volumes:
+      - candidate-cv:/app/.runtime/cv
     expose:
       - "8080"
 
@@ -31,3 +33,5 @@ services:
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ${VINTERN_TLS_DIRECTORY:?Set VINTERN_TLS_DIRECTORY to the mounted certificates directory}:/etc/nginx/certs:ro
+volumes:
+  candidate-cv:

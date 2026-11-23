@@ -11,6 +11,15 @@ const base = {
 const validate = (raw: unknown) => validateRoleAwareRecruitmentEvaluation(raw, { roleCode: 'frontend', detailed: false, answers: evidence });
 
 describe('three-band recruitment policy', () => {
+  it('requires both sources for a new recommendation and cites the exact CV finding', () => {
+    const context = { roleCode: 'frontend', detailed: false, answers: evidence, cvFacts: [{ skill: 'Kiểm thử', ref: 'page:1', quote: 'Viết kiểm thử hồi quy' }] };
+    expect(() => validateRoleAwareRecruitmentEvaluation(base, context)).toThrow(/actual CV evidence/);
+    expect(() => validateRoleAwareRecruitmentEvaluation({ ...base, roleRecommendation: { ...base.roleRecommendation, cvFactIndexes: [1] } }, context)).toThrow(/actual CV evidence/);
+    const result = validateRoleAwareRecruitmentEvaluation({ ...base, roleRecommendation: { ...base.roleRecommendation, cvFactIndexes: [0] } }, context);
+    expect(result.feedback).toContain('Viết kiểm thử hồi quy');
+    expect(result.feedback).toContain('Câu hỏi 1');
+    expect(validateRoleAwareRecruitmentEvaluation(base, { ...context, cvFacts: null }).recommendedRole).toBeNull();
+  });
   it('accepts a new catalog career with its label and rejects a legacy code absent from that catalog', () => {
     const context = { roleCode: 'frontend', detailed: false, answers: evidence, availableRoles: [{ code: 'data_analyst', label: 'Data Analyst' }] };
     const out = validateRoleAwareRecruitmentEvaluation({ ...base, recommendedRole: 'data_analyst' }, context);

@@ -101,7 +101,10 @@ export class GeminiProvider implements AiProvider {
             // System rubric/instructions live in systemInstruction (spec 31) —
             // strictly separated from the untrusted candidate content below.
             systemInstruction: { parts: [{ text: request.systemPrompt }] },
-            contents: [{ role: 'user', parts: [{ text: JSON.stringify(request.input) }] }],
+            contents: [{ role: 'user', parts: [
+              { text: JSON.stringify(request.input) },
+              ...(request.document ? [{ inlineData: { mimeType: request.document.mimeType, data: request.document.data.toString('base64') } }] : []),
+            ] }],
             generationConfig: {
               responseMimeType: 'application/json',
               ...(request.outputSchema ? { responseJsonSchema: request.outputSchema } : {}),
