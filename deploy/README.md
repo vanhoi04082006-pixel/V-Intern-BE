@@ -23,7 +23,7 @@ docker compose --env-file release.env run --rm --no-deps api node node_modules/t
 docker compose --env-file release.env run --rm --no-deps api node node_modules/typeorm/cli.js migration:run -d dist/database/data-source.js
 ```
 
-Với database mới, chạy `node dist/scripts/bootstrap-admin.js` trong container API một lần với `BOOTSTRAP_ADMIN_EMAIL` và `BOOTSTRAP_ADMIN_PASSWORD` được cấp vào tiến trình bootstrap. Lệnh giữ nguyên người dùng đã tồn tại. Các dữ liệu tuyển dụng và lịch phỏng vấn được cấu hình bằng tài khoản quản trị.
+Với database mới, chạy `node dist/scripts/bootstrap-admin.js` trong container API một lần với `BOOTSTRAP_ADMIN_EMAIL` và `BOOTSTRAP_ADMIN_PASSWORD` được cấp vào tiến trình bootstrap. Lệnh giữ nguyên người dùng đã tồn tại. Các dữ liệu tuyển dụng và lịch phỏng vấn được cấu hình bằng tài khoản quản trị. Sau khi điền SMTP và khóa mã hóa thư, đặt `MAIL_WORKER_ENABLED=true` và `APPLICATION_WORKER_ENABLED=true` trên instance vận hành các hàng đợi tuyển dụng.
 
 Để đưa sáu mini project vào đúng database, chạy preview trước. Thay `VIntern` bằng tên database thực tế. Gói khởi tạo công khai gồm đề bài, README, dữ liệu giả và test công khai. Cờ assessment chỉ bổ sung bộ nghiệm thu cho bản gốc đủ điều kiện và giữ nguyên mẫu đã được người dùng chỉnh sửa.
 
