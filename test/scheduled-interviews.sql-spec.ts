@@ -12,6 +12,7 @@ import { User } from "../src/users/entities/user.entity";
 import { Role } from "../src/rbac/entities/role.entity";
 import { UserRole } from "../src/rbac/entities/user-role.entity";
 import { RecruitmentProfile } from "../src/recruitment/entities/recruitment-profile.entity";
+import { RecruitmentResult } from "../src/recruitment/entities/recruitment-result.entity";
 import { AI_PROVIDER_TOKEN } from "../src/ai/ai-provider.interface";
 import { InterviewAdmissionsService } from "../src/recruitment/interview-admissions.service";
 import { ConfigService } from "@nestjs/config";
@@ -346,6 +347,38 @@ async function nextSlot(startsAt: Date) {
 }
 const staffToken = (id = ownerId) =>
   app.get(JwtService).sign({ sub: id, av: 0 });
+it("shows a passing result only for the current confirmed booking", async () => {
+  const c = await candidate();
+  jest.spyOn(app.get(InterviewAdmissionsService), "now").mockReturnValue(c.startsAt);
+  const server = app.getHttpServer();
+  const staffPath = `/api/v1/recruitment-rounds/${roundId}/applications`;
+  const detail = () => request(server).get(`${staffPath}/${c.applicationId}`)
+    .auth(staffToken(), { type: "bearer" }).expect(200);
+  const list = () => request(server).get(staffPath).query({ page: 1 })
+    .auth(staffToken(), { type: "bearer" }).expect(200);
+  const listedStatus = async () => ((await list()).body.items as Array<{ id: string; status: string }>)
+    .find(item => item.id.toLowerCase() === c.applicationId.toLowerCase())?.status;
+
+  expect((await detail()).body.status).toBe("booked");
+  const started = await request(server).post(`${route}/me/interviews`)
+    .auth(c.token, { type: "bearer" }).send({}).expect(201);
+  const sessionId = started.body.session.id;
+  const profile = await db.getRepository(RecruitmentProfile).findOneByOrFail({ userId: c.userId });
+  await db.getRepository(RecruitmentResult).insert({
+    profileId: profile.id, sessionId, technicalScore: 85, softSkillScore: 75,
+    overallScore: 82, decision: "passed", strengthsJson: "[]", weaknessesJson: "[]",
+    criteriaJson: "[]", feedback: "Scheduled result fixture", model: "test",
+    promptVersion: "test", evaluatedAt: new Date(),
+  });
+  await db.query("UPDATE interview_sessions SET status='completed' WHERE id=@0", [sessionId]);
+
+  expect((await detail()).body.status).toBe("passed");
+  expect(await listedStatus()).toBe("passed");
+
+  await db.query("UPDATE interview_bookings SET version=version+1 WHERE id=@0", [c.bookingId]);
+  expect((await detail()).body.status).toBe("booked");
+  expect(await listedStatus()).toBe("booked");
+});
 const retakePath = (id: string) =>
   `/api/v1/recruitment-rounds/${roundId}/applications/${id}/retake`;
 it("requires a staff-owned fresh appointment for retake, preserves prior attendance and does not reset attempts/passwords", async () => {
