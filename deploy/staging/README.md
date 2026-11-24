@@ -24,6 +24,13 @@ Mở `https://localhost:8443` và hộp thư tổng hợp tại `http://localhos
 
 Lệnh xem trước liệt kê sáu mẫu và trạng thái hiện diện trong SQL. Lệnh `--apply` nạp mẫu, phiên bản học liệu và câu hỏi tuyển dụng. Có thể chạy lại sau khi khôi phục DB. Các mẫu đã chỉnh sửa và snapshot phiên thực tập được giữ nguyên.
 
+Để kiểm thử tải ZIP, nạp thêm danh mục sáu mini project. Danh mục này có file khởi tạo, dữ liệu mẫu và test công khai. Bộ nghiệm thu được lưu riêng với phiên bản của mẫu.
+
+```bash
+"${fixture[@]}" run --rm migrate node dist/scripts/seed-mini-projects.js --expect-database=VIntern_LocalStaging
+"${fixture[@]}" run --rm migrate node dist/scripts/seed-mini-projects.js --expect-database=VIntern_LocalStaging --apply --with-assessments
+```
+
 ```bash
 sudo curl --fail --cacert "$runtime/certs/ca.pem" https://localhost:8443/api/v1/health
 "${fixture[@]}" ps -a
