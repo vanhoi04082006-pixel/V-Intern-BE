@@ -81,6 +81,24 @@ jobs:
               .status == "308" and .method == "GET" and
               (keys | sort) == ["bytesSent", "durationSeconds", "method", "requestId", "status"])
           '
+      - name: Validate isolated staging configuration
+        working-directory: deploy
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/vintern-staging"
+          sudo bash staging/prepare.sh "$stage"
+          sudo docker compose --env-file "$stage/release.env" \
+            -f compose.staging.yaml -f compose.staging-build.yaml -f compose.staging-fixture.yaml \
+            config --quiet
+          sudo docker compose --env-file "$stage/release.env" -f compose.staging.yaml config --format json |
+            jq -e '
+              .networks.data.internal == true and
+              (.services.sql.ports // [] | length == 0) and
+              .services.api.environment.DB_NAME == "VIntern_LocalStaging" and
+              .services.api.environment.DB_ENCRYPT == "true" and
+              .services.api.environment.DB_TRUST_SERVER_CERTIFICATE == "false" and
+              (.services.api.environment.NODE_OPTIONS // "" | contains("/staging/fixture") | not)
+            ' >/dev/null
   production-image:
     name: Production backend image and DOCX conversion
     runs-on: ubuntu-24.04
@@ -90,7 +108,18 @@ jobs:
         with:
           persist-credentials: false
       - name: Build and check the production runtime
-        run: docker build -t vintern-api:ci .
+        run: docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t vintern-api:ci .
+      - name: Exercise isolated SQL TLS, migrations and worker startup
+        working-directory: deploy
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/vintern-sql-staging"
+          sudo bash staging/prepare.sh "$stage"
+          compose=(sudo env VINTERN_API_IMAGE=vintern-api:ci docker compose
+            --env-file "$stage/release.env" -f compose.staging.yaml)
+          trap '"${compose[@]}" down >/dev/null 2>&1 || true' EXIT
+          "${compose[@]}" up -d --wait --wait-timeout 180 api
+          "${compose[@]}" exec -T api node -e "fetch('http://127.0.0.1:8080/api/v1/health').then(r=>{process.exitCode=r.ok?0:1}).catch(()=>{process.exitCode=1})"
       - name: Check a generated DOCX in the network-disabled runtime
         run: |
           set -euo pipefail
@@ -116,6 +145,19 @@ jobs:
           }
           verify().catch(error => { console.error(error.message); process.exitCode = 1; });
           NODE
+      - name: Package tested image for Local Staging
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          docker image save vintern-api:ci | gzip -1 > "$RUNNER_TEMP/vintern-api-image.tar.gz"
+      - name: Retain staging image for one day
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: vintern-api-image
+          path: ${{ runner.temp }}/vintern-api-image.tar.gz
+          retention-days: 1
+          compression-level: 0
   sqlserver-2019-release-gate:
     name: Backend + SQL Server 2019 release gate
     runs-on: ubuntu-latest

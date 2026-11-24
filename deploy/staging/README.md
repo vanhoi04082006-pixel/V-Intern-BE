@@ -1,0 +1,37 @@
+# Local Staging
+
+Compose chạy production build Next.js và NestJS sau Nginx HTTPS. SQL Server Developer dùng network nội bộ, chứng thư riêng và volume riêng. Mailpit nhận thư kiểm thử qua STARTTLS. Cổng HTTPS và hộp thư gắn vào loopback. Hàng đợi CV nằm trong SQL Server để worker tiếp tục từ dữ liệu đã ghi khi API khởi động lại.
+
+## Chuẩn bị
+
+Chạy trên Linux hoặc trong distro WSL VIntern-Grader có thư mục lưu vật lý trên ổ E. Trỏ thư mục runtime tới một vị trí riêng cùng ổ. Checkout hai repo cạnh nhau hoặc cung cấp `VINTERN_STAGING_FE_CONTEXT`. Chạy từ thư mục `deploy` của BE. `prepare.sh` tạo mật khẩu ngẫu nhiên và chứng thư riêng cho từng dịch vụ. Các tệp riêng nằm ngoài repo.
+
+```bash
+runtime=/srv/vintern-local-staging/private
+sudo bash staging/prepare.sh "$runtime"
+stage=(sudo docker compose --env-file "$runtime/release.env" -f compose.staging.yaml)
+build=("${stage[@]}" -f compose.staging-build.yaml)
+fixture=("${stage[@]}" -f compose.staging-fixture.yaml)
+"${build[@]}" config --quiet
+"${build[@]}" build
+"${fixture[@]}" up -d --wait --wait-timeout 240
+"${fixture[@]}" run --rm bootstrap
+"${fixture[@]}" run --rm migrate node dist/scripts/seed-recruitment-questions.js
+```
+
+Mở `https://localhost:8443` và hộp thư tổng hợp tại `http://localhost:18025`. Đọc tài khoản staging trong `bootstrap.env` tại máy triển khai. Cho trình duyệt kiểm thử tin cậy riêng chứng thư Local Staging. Kiểm tra chuỗi chứng thư độc lập bằng lệnh sau.
+
+```bash
+sudo curl --fail --cacert "$runtime/certs/ca.pem" https://localhost:8443/api/v1/health
+"${fixture[@]}" ps -a
+"${fixture[@]}" exec -T sql bash /staging/rehearse-restore.sh
+"${fixture[@]}" restart api
+```
+
+API và migrations bắt buộc mã hóa SQL, xác minh CA và kết nối theo tên `sql`. Kiểm tra health lần nữa sau restart. Kiểm tra trạng thái hồ sơ, số booking và hộp thư Mailpit. Đo tài nguyên bằng `docker stats --no-stream`. Nginx ghi access log JSON theo mã yêu cầu, mã phản hồi và thời gian. Docker giới hạn số tệp log mỗi container.
+
+Fixture là overlay riêng. Nó chặn request Gemini có khóa vô hiệu trước khi gửi ra mạng, rồi trả dữ liệu tổng hợp tại transport để giữ nguyên validator, LangChain, worker và SQL. Dùng `QA_FAIL_TIMEOUT`, `QA_FAIL_NETWORK`, `QA_FAIL_429`, `QA_FAIL_500`, `QA_FAIL_502`, `QA_FAIL_503`, `QA_FAIL_504`, `QA_FAIL_JSON`, `QA_FAIL_PARTIAL` hoặc `QA_FAIL_SCORE` tại ô ví dụ quy chuẩn khi kiểm lỗi. Chỉ bật overlay với hồ sơ tổng hợp.
+
+## Chuyển lên VPS hoặc cloud
+
+Build cùng hai Dockerfile và giữ digest. Khi có máy chủ công khai, dùng [Compose production](../compose.yaml) với URL HTTPS và chứng thư công khai, SQL Server do môi trường đó quản lý, SMTP, OAuth và secrets của môi trường. Build lại FE với URL của đích. Chạy migration trước rollout, giữ bản sao lưu và cặp image trước. Xác minh callback OAuth, webhook, SMTP giao nhận và grader trên đúng đích trước khi chốt Remote Staging.
