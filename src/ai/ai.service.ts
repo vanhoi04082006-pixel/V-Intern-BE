@@ -7,7 +7,7 @@ import {
   AiProvider,
   AI_PROVIDER_TOKEN,
 } from './ai-provider.interface';
-import { AiProviderUnavailableError, aiErrorCode } from './ai-errors';
+import { AiProviderUnavailableError, AiRunInterruptedError, aiErrorCode } from './ai-errors';
 import { withBoundedRetries } from './ai-retry';
 import { AiRuntimeService } from './ai-runtime.service';
 import { GeminiProvider } from './providers/gemini.provider';
@@ -98,7 +98,7 @@ export class AiService {
           : Math.min(configured?.policy.maxRetries ?? this.config.get<number>('ai.maxRetries', 2), params.maxRetries) },
       );
       params.signal?.throwIfAborted();
-      await this.runs.update(run.id, {
+      await this.runs.update({ id: run.id, status: 'running' }, {
         status: 'succeeded',
         model: result.model,
         completedAt: new Date(),
@@ -107,10 +107,11 @@ export class AiService {
         outputTokens: result.outputTokens,
       });
       const saved = await this.runs.findOneOrFail({ where: { id: run.id } });
+      if (saved.status !== 'succeeded') throw new AiRunInterruptedError();
       return { data: result.data, run: saved, result };
     } catch (err) {
       const code = aiErrorCode(err);
-      await this.runs.update(run.id, {
+      await this.runs.update({ id: run.id, status: 'running' }, {
         status: 'failed',
         completedAt: new Date(),
         latencyMs: Date.now() - startedAt.getTime(),

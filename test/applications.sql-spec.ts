@@ -958,6 +958,10 @@ describe("verified public CV applications on SQL Server", () => {
     const candidate = await apps.candidate(await apps.verify(await verificationToken(mail)));
     await db.query(`UPDATE cv_applications SET status='analyzing',leaseToken=NEWID(),
       leaseUntil=DATEADD(second,-1,SYSUTCDATETIME()),workerAttempts=3,processingAttempt=3 WHERE id=@0`, [candidate.id]);
+    await db.query(`INSERT INTO ai_runs(feature,provider,model,resourceType,resourceId,promptVersion,startedAt,createdAt)
+      VALUES
+        ('interview-coordination','fixture','fixture','cv_application',@0,'v1',DATEADD(second,-5,SYSUTCDATETIME()),DATEADD(second,-5,SYSUTCDATETIME())),
+        ('interview-coordination','fixture','fixture','unrelated_resource',@0,'v1',DATEADD(second,-5,SYSUTCDATETIME()),DATEADD(second,-5,SYSUTCDATETIME()))`, [candidate.id]);
     const agents = app.get(IntakeAgents);
     const analyze = jest.spyOn(agents, "analyze");
     const workflow = new ApplicationWorkflow(db, app.get(ConfigService), apps, agents, bookings);
@@ -966,6 +970,10 @@ describe("verified public CV applications on SQL Server", () => {
       expect(analyze).not.toHaveBeenCalled();
       const [failed] = await db.query("SELECT status,lastCode,userId FROM cv_applications WHERE id=@0", [candidate.id]);
       expect(failed).toEqual({ status: "failed", lastCode: "APPLICATION_LEASE_EXPIRED", userId: null });
+      expect(await db.query("SELECT resourceType,status,errorCode FROM ai_runs WHERE resourceId=@0 ORDER BY resourceType", [candidate.id])).toEqual([
+        { resourceType: "cv_application", status: "failed", errorCode: "AI_RUN_INTERRUPTED" },
+        { resourceType: "unrelated_resource", status: "running", errorCode: null },
+      ]);
       expect(await workflow.retry(owner.id, roundId, candidate.id)).toEqual({ queued: true });
       expect(await workflow.retry(owner.id, roundId, candidate.id)).toEqual({ queued: false });
       expect(await workflow.tick()).toBe(1);

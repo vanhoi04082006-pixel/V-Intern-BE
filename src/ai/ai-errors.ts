@@ -13,6 +13,15 @@ export class AiProviderUnavailableError extends Error {
   }
 }
 
+/** The owning worker lost its lease before the invocation could complete. */
+export class AiRunInterruptedError extends Error {
+  readonly code = 'AI_RUN_INTERRUPTED';
+  constructor() {
+    super('The owning worker was interrupted.');
+    this.name = 'AiRunInterruptedError';
+  }
+}
+
 /** Attempt exceeded its bounded timeout (spec 27) — never hangs a route. */
 export class AiProviderTimeoutError extends Error {
   readonly code = 'AI_PROVIDER_TIMEOUT';
@@ -63,6 +72,7 @@ export function isRetryableAiError(err: unknown): boolean {
 export function aiErrorCode(err: unknown): string {
   if (err instanceof AiProviderUnavailableError) return err.code;
   if (err instanceof AiProviderTimeoutError) return err.code;
+  if (err instanceof AiRunInterruptedError) return err.code;
   if (err instanceof AiInvalidResponseError) return err.code;
   if (err instanceof AiProviderError) {
     if (err.kind === 'rate_limited') return 'AI_PROVIDER_RATE_LIMITED';

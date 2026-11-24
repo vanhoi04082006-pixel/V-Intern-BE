@@ -30,6 +30,7 @@ type ClaimedApplication = CandidateApplication & {
   processingAttempt: number;
   workerAttempts: number;
   priorWorkerAttempts: number;
+  priorLeaseToken: string | null;
 };
 
 function readCheckpoint<T>(json: string | null, validate: (value: unknown) => T): T | null {
@@ -105,13 +106,10 @@ export class ApplicationWorkflow
         UPDATE due SET status='analyzing',leaseToken=@0,leaseUntil=DATEADD(second,90,SYSUTCDATETIME()),
           workerAttempts=CASE WHEN workerAttempts<@1 THEN workerAttempts+1 ELSE workerAttempts END,
           processingAttempt=processingAttempt+1,updatedAt=SYSUTCDATETIME()
-        OUTPUT inserted.*,deleted.workerAttempts AS priorWorkerAttempts`,
+        OUTPUT inserted.*,deleted.workerAttempts AS priorWorkerAttempts,deleted.leaseToken AS priorLeaseToken`,
         [lease, maxWorkerAttempts],
       );
       if (!app) return 0;
-      if (app.priorWorkerAttempts >= maxWorkerAttempts) {
-        return await this.finish(app.id, lease, "failed", technicalFailureMessage, "APPLICATION_LEASE_EXPIRED");
-      }
       heartbeat = setInterval(() => {
         void this.db
           .query(
@@ -122,6 +120,10 @@ export class ApplicationWorkflow
       }, 15000);
       heartbeat.unref();
       try {
+        if (app.priorLeaseToken) await this.closeInterruptedAiRuns(app.id, lease);
+        if (app.priorWorkerAttempts >= maxWorkerAttempts) {
+          return await this.finish(app.id, lease, "failed", technicalFailureMessage, "APPLICATION_LEASE_EXPIRED");
+        }
         const [round] = await this.db.query(
           "SELECT ownerId FROM recruitment_rounds WHERE id=@0 AND status<>'closed'",
           [app.roundId],
@@ -249,6 +251,31 @@ export class ApplicationWorkflow
       this.running = false;
     }
   }
+  private async closeInterruptedAiRuns(applicationId: string, lease: string) {
+    // The worker that reclaimed the lease can close only the prior calls for this CV.
+    // Agent decisions reference their agent runs. The final model call references the CV.
+    await this.db.query(
+      `UPDATE ledger SET status='failed',completedAt=SYSUTCDATETIME(),errorCode='AI_RUN_INTERRUPTED'
+       FROM ai_runs ledger
+       JOIN cv_applications app ON app.id=@0 AND app.leaseToken=@1 AND app.status='analyzing'
+       WHERE app.leaseUntil>SYSUTCDATETIME() AND ledger.createdAt<app.updatedAt AND ledger.status='running'
+       AND (
+         (ledger.resourceType='cv_application' AND TRY_CONVERT(uniqueidentifier,ledger.resourceId)=app.id
+           AND ledger.feature IN('cv-quality-screening','cv-analysis','cv-role-match','interview-coordination'))
+         OR
+         (ledger.resourceType='agent_run' AND ledger.feature='agent.business.decision' AND EXISTS(
+           SELECT 1 FROM agent_runs agent
+           WHERE agent.id=TRY_CONVERT(uniqueidentifier,ledger.resourceId)
+             AND agent.createdAt<app.updatedAt
+             AND agent.agentId IN('cv-analyst','role-matcher','interview-coordinator')
+             AND JSON_VALUE(agent.inputJson,'$.resourceType')='cv_application'
+             AND TRY_CONVERT(uniqueidentifier,JSON_VALUE(agent.inputJson,'$.resourceId'))=app.id
+         ))
+       )`,
+      [applicationId, lease],
+    );
+  }
+
   private async finish(
     id: string,
     lease: string,
