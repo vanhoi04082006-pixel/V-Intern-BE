@@ -12,6 +12,8 @@ export interface AiInvocation<T> {
   resourceId: string;
   promptVersion: string;
   maxRetries?: number;
+  /** Server-owned deployed model policy. Checkpoint owners verify it on resume. */
+  routingPolicy?: string;
   signal?: AbortSignal;
   request: AiStructuredRequest<T>;
 }

@@ -17,10 +17,15 @@ export class AiRuntimeService {
   private async authorize(actor: string) { if (!await this.permissions.hasRole(actor, 'admin')) throw new ForbiddenException('AI runtime configuration is restricted to administrators.'); }
   async get(actor: string) {
     await this.authorize(actor);
-    return { ...await this.effective(), provider: this.config.get<string>('AI_PROVIDER', '') || null, credentialsConfigured: Boolean(this.config.get('AI_API_KEY')), appliesTo: ['interviewer', 'interview-evaluator', 'planner', 'mentor', 'code-review', 'evaluation-assistance', 'recommendations'] };
+    const provider = this.config.get<string>('AI_PROVIDER', '').trim().toLowerCase() || null;
+    return { ...await this.effective(), provider, credentialsConfigured: Boolean(this.config.get(provider === 'shopaikey' ? 'SHOPAIKEY_API_KEY' : 'AI_API_KEY')), appliesTo: provider === 'shopaikey' ? [] : ['interviewer', 'interview-evaluator', 'planner', 'mentor', 'code-review', 'evaluation-assistance', 'recommendations'] };
   }
   async update(actor: string, raw: unknown) {
-    await this.authorize(actor); const input = validateAiRuntimePolicy(raw);
+    await this.authorize(actor);
+    if (this.config.get<string>('AI_PROVIDER', '').trim().toLowerCase() === 'shopaikey') {
+      throw new ConflictException({ code: 'AI_CONFIG_MANAGED_BY_DEPLOYMENT', message: 'ShopAIKey dùng cấu hình model theo agent của môi trường triển khai.' });
+    }
+    const input = validateAiRuntimePolicy(raw);
     await this.db.transaction(async em => {
       const [row]: Array<{ value: string }> = await em.query("SELECT value FROM system_settings WITH(UPDLOCK,HOLDLOCK) WHERE settingKey='ai.runtime'");
       let version = 0;

@@ -13,6 +13,14 @@ export class AiProviderUnavailableError extends Error {
   }
 }
 
+export class AiGatewayBudgetError extends Error {
+  readonly code = 'AI_PROVIDER_BUDGET';
+  constructor() {
+    super('The AI gateway request exceeds or cannot verify its estimated budget.');
+    this.name = 'AiGatewayBudgetError';
+  }
+}
+
 /** The owning worker lost its lease before the invocation could complete. */
 export class AiRunInterruptedError extends Error {
   readonly code = 'AI_RUN_INTERRUPTED';
@@ -71,6 +79,7 @@ export function isRetryableAiError(err: unknown): boolean {
 /** Stable API error code for any AI failure (spec 74). */
 export function aiErrorCode(err: unknown): string {
   if (err instanceof AiProviderUnavailableError) return err.code;
+  if (err instanceof AiGatewayBudgetError) return err.code;
   if (err instanceof AiProviderTimeoutError) return err.code;
   if (err instanceof AiRunInterruptedError) return err.code;
   if (err instanceof AiInvalidResponseError) return err.code;

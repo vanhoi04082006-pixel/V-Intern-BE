@@ -37,7 +37,7 @@ beforeAll(async () => {
   }
   [admin, other, student] = actors; state = new AgentStateStore(db);
   runtime = new AgentRuntimeService(state, new KnowledgeAgentTools(state, new KnowledgeRetrievalService(db, permissions)),
-    { generateStructuredWithRun: model, modelName: 'test-only' } as unknown as AiService, new AgentTelemetry(state, new ConfigService({ AGENT_LANGSMITH_ENABLED: 'false' })));
+    { generateStructuredWithRun: model, routingPolicy: () => undefined, modelName: 'test-only' } as unknown as AiService, new AgentTelemetry(state, new ConfigService({ AGENT_LANGSMITH_ENABLED: 'false' })));
 }, 120000);
 afterAll(async () => { if (db?.isInitialized) await db.destroy(); });
 beforeEach(() => model.mockReset().mockImplementation(async ({ request }: { request: { validate: (raw: unknown) => unknown; input: { observations: unknown[] } } }) => ({

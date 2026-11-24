@@ -90,13 +90,14 @@ export class BusinessAgentEngine {
       contextHash,
       intentId: params.intentId ?? randomUUID(),
     });
+    const policyVersion = params.routingPolicy ?? 'business-agent-v1';
     const row = await this.state.create({
       actorId: actor,
       requestId,
       agentId: definition.id,
       agentVersion: definition.version,
       promptVersion: definition.promptVersion,
-      policyVersion: "business-agent-v1",
+      policyVersion,
       input: {
         feature: params.feature,
         resourceType: params.resourceType,
@@ -129,6 +130,7 @@ export class BusinessAgentEngine {
     };
     if (row.status === "succeeded")
       return unpack(JSON.parse(row.outputJson!) as PersistedOutput);
+    if (row.policyVersion !== policyVersion) throw new AgentRuntimeError('AGENT_VERSION_UNAVAILABLE');
     const lease = await this.state.claim(
       row.id,
       60000,
@@ -154,6 +156,10 @@ export class BusinessAgentEngine {
       );
       await this.telemetry.record(row.id, "model", {
         model: result.result.model,
+        requestedModel: result.result.requestedModel,
+        provider: result.result.provider,
+        fallbackUsed: result.result.fallbackUsed,
+        estimatedMicrocredits: result.result.estimatedMicrocredits,
         inputTokens: result.result.inputTokens,
         outputTokens: result.result.outputTokens,
         latencyMs: result.result.latencyMs,
@@ -162,7 +168,7 @@ export class BusinessAgentEngine {
     try {
       await this.telemetry.record(row.id, "started", {
         promptVersion: definition.promptVersion,
-        policyVersion: "business-agent-v1",
+        policyVersion,
         status: "running",
       });
       const saver = new SqlAgentCheckpointer(this.state, lease),

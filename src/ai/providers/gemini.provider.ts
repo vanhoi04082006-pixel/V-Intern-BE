@@ -34,6 +34,8 @@ export interface GeminiProviderOptions {
   timeoutMs: number;
   fetchImpl?: AiFetchLike;
   endpoint?: string;
+  /** A closed transport choice, so the gateway key is sent only to the documented host. */
+  shopAiKey?: boolean;
 }
 
 interface GeminiEnvelope {
@@ -41,7 +43,8 @@ interface GeminiEnvelope {
     content?: { parts?: Array<{ text?: string; thought?: boolean }> };
     finishReason?: string;
   }>;
-  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+  modelVersion?: unknown;
+  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number };
   error?: { message?: string };
 }
 
@@ -51,17 +54,18 @@ function isAbortError(err: unknown): boolean {
 
 /** Node 18+/22 global fetch already matches the AiFetchLike shape. */
 const defaultFetch: AiFetchLike = async (url, init) => {
-  const res = await fetch(url, init);
+  const res = await fetch(url, { ...init, redirect: 'error' });
   return { status: res.status, ok: res.ok, text: () => res.text() };
 };
 
 export class GeminiProvider implements AiProvider {
-  readonly name = 'gemini';
+  readonly name: 'gemini' | 'shopaikey-gemini';
   readonly model: string;
   private readonly apiKey: string;
   private readonly timeoutMs: number;
   private readonly fetchImpl: AiFetchLike;
   private readonly endpoint: string;
+  private readonly shopAiKey: boolean;
 
   constructor(options: GeminiProviderOptions) {
     if (!options.apiKey) {
@@ -70,15 +74,17 @@ export class GeminiProvider implements AiProvider {
     if (!options.model) {
       throw new Error('GeminiProvider requires a model id (AI_MODEL).');
     }
+    this.shopAiKey = options.shopAiKey === true;
+    this.name = this.shopAiKey ? 'shopaikey-gemini' : 'gemini';
     this.apiKey = options.apiKey;
     this.model = options.model;
     this.timeoutMs = options.timeoutMs;
     this.fetchImpl = options.fetchImpl ?? defaultFetch;
-    this.endpoint = options.endpoint ?? DEFAULT_ENDPOINT;
+    this.endpoint = this.shopAiKey ? 'https://api.shopaikey.com/v1beta/models' : options.endpoint ?? DEFAULT_ENDPOINT;
   }
 
   withRuntimeOptions(options: { model: string; timeoutMs: number }): GeminiProvider {
-    return new GeminiProvider({ apiKey: this.apiKey, model: options.model, timeoutMs: options.timeoutMs, fetchImpl: this.fetchImpl, endpoint: this.endpoint });
+    return new GeminiProvider({ apiKey: this.apiKey, model: options.model, timeoutMs: options.timeoutMs, fetchImpl: this.fetchImpl, endpoint: this.endpoint, shopAiKey: this.shopAiKey });
   }
 
   async generateStructured<T>(request: AiStructuredRequest<T>, parent?: AbortSignal): Promise<AiStructuredResult<T>> {
@@ -98,7 +104,7 @@ export class GeminiProvider implements AiProvider {
         `${this.endpoint}/${encodeURIComponent(this.model)}:generateContent`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey },
+          headers: { 'Content-Type': 'application/json', ...(this.shopAiKey ? { Authorization: `Bearer ${this.apiKey}` } : { 'x-goog-api-key': this.apiKey }) },
           body: JSON.stringify({
             // System rubric/instructions live in systemInstruction (spec 31) —
             // strictly separated from the untrusted candidate content below.
@@ -170,6 +176,15 @@ export class GeminiProvider implements AiProvider {
       });
     }
 
+    const usage = envelope.usageMetadata;
+    const total = usage?.totalTokenCount;
+    const input = usage?.promptTokenCount;
+    const tokens = {
+      inputTokens: input ?? null,
+      outputTokens: usage?.candidatesTokenCount ?? null,
+      ...(this.shopAiKey && { billedOutputTokens: typeof total === 'number' && typeof input === 'number' && total >= input ? total - input : null }),
+    };
+    request.observeUsage?.(tokens);
     const candidate = envelope.candidates?.[0];
     if (candidate?.finishReason && candidate.finishReason !== 'STOP') throw new AiInvalidResponseError(`completion did not finish (${candidate.finishReason})`);
     const text = candidate?.content?.parts?.filter(p => p.thought !== true).map((p) => p.text ?? '').join('') ?? '';
@@ -187,14 +202,16 @@ export class GeminiProvider implements AiProvider {
     // Domain validator (request.validate) decides usability — the adapter
     // itself knows nothing about recruitment scoring semantics.
     const data = request.validate(raw);
+    const version = envelope.modelVersion;
+    const reportedModel = this.shopAiKey && typeof version === 'string' && /^gemini-[a-z0-9.-]{1,100}$/.test(version) && !version.includes(this.apiKey) ? version : null;
 
     return {
       data,
       provider: this.name,
-      model: this.model,
+      model: reportedModel ?? this.model,
+      ...(this.shopAiKey && { reportedModel }),
       latencyMs: Date.now() - startedAt,
-      inputTokens: envelope.usageMetadata?.promptTokenCount ?? null,
-      outputTokens: envelope.usageMetadata?.candidatesTokenCount ?? null,
+      ...tokens,
     };
   }
 }

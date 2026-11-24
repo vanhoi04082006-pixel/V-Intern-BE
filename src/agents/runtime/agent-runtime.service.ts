@@ -33,7 +33,7 @@ export class AgentRuntimeService implements OnModuleInit, OnModuleDestroy {
     if (!parsed.success) throw new AgentRuntimeError('AGENT_INPUT_INVALID');
     await this.tools.authorize(actor, parsed.data.roleCode);
     const row = await this.state.create({ actorId: actor, requestId: raw.requestId, agentId: knowledgeAssistant.id, agentVersion: knowledgeAssistant.version,
-      promptVersion: knowledgeAssistant.promptVersion, policyVersion: knowledgeAssistant.policyVersion, input: parsed.data });
+      promptVersion: knowledgeAssistant.promptVersion, policyVersion: this.ai.routingPolicy('knowledge-assistant', actor) ?? knowledgeAssistant.policyVersion, input: parsed.data });
     return this.view(row);
   }
   private async knowledgeRun(actor: string, id: string) {
@@ -56,7 +56,8 @@ export class AgentRuntimeService implements OnModuleInit, OnModuleDestroy {
   async execute(actor: string, id: string, resume = false) {
     const row = await this.state.get(actor, id), input = agentInputSchema.parse(JSON.parse(row.inputJson) as unknown);
     await this.tools.authorize(actor, input.roleCode);
-    if (row.agentId !== knowledgeAssistant.id || row.agentVersion !== knowledgeAssistant.version || row.promptVersion !== knowledgeAssistant.promptVersion || row.policyVersion !== knowledgeAssistant.policyVersion) throw new AgentRuntimeError('AGENT_VERSION_UNAVAILABLE');
+    const policy = this.ai.routingPolicy('knowledge-assistant', actor) ?? knowledgeAssistant.policyVersion;
+    if (row.agentId !== knowledgeAssistant.id || row.agentVersion !== knowledgeAssistant.version || row.promptVersion !== knowledgeAssistant.promptVersion || row.policyVersion !== policy) throw new AgentRuntimeError('AGENT_VERSION_UNAVAILABLE');
     const lease = await this.state.claim(id, 60000, resume); this.active.add(id);
     const heartbeat = setInterval(() => { void this.state.heartbeat(lease, 60000).catch(() => undefined); }, 10000); heartbeat.unref();
     const began = Date.now();
@@ -74,7 +75,7 @@ export class AgentRuntimeService implements OnModuleInit, OnModuleDestroy {
             promptVersion: row.promptVersion, maxRetries: budget.maxRetries, signal: options?.signal, request: { task: 'knowledge-agent-decision', systemPrompt: KNOWLEDGE_ASSISTANT_PROMPT,
               input: modelInput, schemaName: 'AgentDecision', outputSchema: agentDecisionJsonSchema, validate: validateAgentDecision, modelOptions: { temperature: 0.1, maxOutputTokens: budget.maxOutputTokens } } });
           await this.state.recordUsage(lease, result.result.inputTokens, result.result.outputTokens);
-          await this.telemetry.record(id, 'model', { model: result.result.model, inputTokens: result.result.inputTokens, outputTokens: result.result.outputTokens, latencyMs: result.result.latencyMs });
+          await this.telemetry.record(id, 'model', { model: result.result.model, requestedModel: result.result.requestedModel, provider: result.result.provider, fallbackUsed: result.result.fallbackUsed, estimatedMicrocredits: result.result.estimatedMicrocredits, inputTokens: result.result.inputTokens, outputTokens: result.result.outputTokens, latencyMs: result.result.latencyMs });
           return { decision: validateAgentDecision(result.data) };
         })
         .addNode('read', async data => {

@@ -1,0 +1,16 @@
+# Combine with compose.staging.yaml. The accepted API image supplies the compiled router.
+# Keep this overlay separate from compose.staging-fixture.yaml.
+services:
+  api:
+    env_file:
+      - ${VINTERN_SHOPAIKEY_STAGING_ENV:?Set a private staging env file}
+    environment:
+      AI_PROVIDER: shopaikey
+      AI_MODEL: ""
+      AI_MAX_RETRIES: "0"
+      NODE_OPTIONS: ""
+      LANGSMITH_TRACING: "false"
+      APPLICATION_WORKER_ENABLED: ${VINTERN_SHOPAIKEY_STAGING_CV_WORKER:-false}
+      SHOPAIKEY_BUDGET_MICROCREDITS: ${VINTERN_SHOPAIKEY_STAGING_BUDGET:?Set the approved staging quota in microcredits}
+      SHOPAIKEY_ALLOWED_ACTORS: ${VINTERN_SHOPAIKEY_STAGING_ACTORS:?Set synthetic actor UUIDs}
+      SHOPAIKEY_ENABLED_ROUTES: ${VINTERN_SHOPAIKEY_STAGING_ROUTES:?Set the routes being accepted}

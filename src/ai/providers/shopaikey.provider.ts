@@ -103,6 +103,7 @@ export class ShopAiKeyProvider implements AiProvider {
     readonly model: string,
     private readonly timeoutMs: number,
     private readonly transport: typeof fetch = fetch,
+    private readonly reasoningEffort?: 'low',
   ) {
     validateConnection(apiKey, timeoutMs);
     if (!safeModel(model) || model.includes(apiKey)) throw new Error('Invalid ShopAIKey model ID.');
@@ -114,13 +115,20 @@ export class ShopAiKeyProvider implements AiProvider {
     const response = await shopRequest(this.apiKey, this.timeoutMs, this.transport, '/chat/completions', {
       model: this.model,
       messages: [{ role: 'system', content: request.systemPrompt }, { role: 'user', content: JSON.stringify(request.input) }],
-      max_tokens: request.modelOptions?.maxOutputTokens ?? 4096,
-      ...(request.modelOptions?.temperature !== undefined ? { temperature: request.modelOptions.temperature } : {}),
+      ...(this.reasoningEffort ? {
+        max_completion_tokens: request.modelOptions?.maxOutputTokens ?? 4096,
+        reasoning_effort: this.reasoningEffort,
+      } : {
+        max_tokens: request.modelOptions?.maxOutputTokens ?? 4096,
+        ...(request.modelOptions?.temperature !== undefined && { temperature: request.modelOptions.temperature }),
+      }),
       response_format: request.outputSchema
         ? { type: 'json_schema', json_schema: { name: request.schemaName.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64), schema: request.outputSchema } }
         : { type: 'json_object' },
       stream: false,
     }, signal) as ChatEnvelope | null;
+    const tokens = { inputTokens: tokenCount(response?.usage?.prompt_tokens), outputTokens: tokenCount(response?.usage?.completion_tokens) };
+    request.observeUsage?.(tokens);
     const choice = response?.choices?.[0];
     if (choice?.finish_reason !== 'stop' || typeof choice.message?.content !== 'string') throw new AiInvalidResponseError('ShopAIKey did not return a complete JSON result');
     let parsed: unknown;
@@ -130,8 +138,7 @@ export class ShopAiKeyProvider implements AiProvider {
     return {
       data: request.validate(parsed), provider: this.name,
       model: reportedModel ?? this.model, reportedModel,
-      latencyMs: Date.now() - startedAt, inputTokens: tokenCount(response?.usage?.prompt_tokens),
-      outputTokens: tokenCount(response?.usage?.completion_tokens),
+      latencyMs: Date.now() - startedAt, ...tokens,
     };
   }
 }

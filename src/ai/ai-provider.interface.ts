@@ -52,17 +52,27 @@ export interface AiStructuredRequest<T> {
    */
   validate: (raw: unknown) => T;
   modelOptions?: AiModelOptions;
+  /** Internal metering hook. Providers report safe usage before validating domain output. */
+  observeUsage?: (usage: AiTokenUsage) => void;
 }
 
-export interface AiStructuredResult<T> {
+export interface AiTokenUsage {
+  inputTokens: number | null;
+  outputTokens: number | null;
+  /** Output tokens including reasoning when the transport reports how they are billed. */
+  billedOutputTokens?: number | null;
+}
+
+export interface AiStructuredResult<T> extends AiTokenUsage {
   data: T;
   provider: string;
   model: string;
   /** Explicit model identifier returned by the gateway when it is available. */
   reportedModel?: string | null;
   latencyMs: number;
-  inputTokens: number | null;
-  outputTokens: number | null;
+  requestedModel?: string;
+  fallbackUsed?: boolean;
+  estimatedMicrocredits?: number;
 }
 
 export interface AiProvider {

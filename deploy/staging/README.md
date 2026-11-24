@@ -44,6 +44,12 @@ Trên Windows, dùng script khởi động grader của workspace để giữ di
 
 Fixture là overlay riêng. Nó chặn request Gemini có khóa vô hiệu trước khi gửi ra mạng, rồi trả dữ liệu tổng hợp tại transport để giữ nguyên validator, LangChain, worker và SQL. Dùng `QA_FAIL_TIMEOUT`, `QA_FAIL_NETWORK`, `QA_FAIL_429`, `QA_FAIL_500`, `QA_FAIL_502`, `QA_FAIL_503`, `QA_FAIL_504`, `QA_FAIL_JSON`, `QA_FAIL_PARTIAL` hoặc `QA_FAIL_SCORE` tại ô ví dụ quy chuẩn khi kiểm lỗi. Chỉ bật overlay với hồ sơ tổng hợp.
 
+## Nghiệm thu có ShopAIKey
+
+Dùng image API chứa router đã được kiểm. Từ `deploy`, ghép `compose.staging.yaml` với `compose.staging-shopaikey.yaml`. Tệp môi trường riêng `VINTERN_SHOPAIKEY_STAGING_ENV` cấp `SHOPAIKEY_API_KEY` và có thể cấp `LANGSMITH_API_KEY`, `AGENT_LANGSMITH_ENABLED`, `LANGSMITH_PROJECT`, `SHOPAIKEY_OUTPUT_TOKEN_CAP` hoặc `SHOPAIKEY_ROUTE_OVERRIDES`. Đặt `VINTERN_SHOPAIKEY_STAGING_BUDGET` bằng số microcredit đã duyệt, `VINTERN_SHOPAIKEY_STAGING_ACTORS` bằng UUID tài khoản tổng hợp và `VINTERN_SHOPAIKEY_STAGING_ROUTES` bằng danh sách route cần thử. Gọi `docker compose config --quiet` để kiểm cấu hình mà không in env.
+
+Worker tiếp nhận CV mặc định tắt trong overlay. Chỉ đặt `VINTERN_SHOPAIKEY_STAGING_CV_WORKER=true` khi đã kiểm hàng đợi và đợt tuyển chỉ xử lý dữ liệu tổng hợp được phép gửi. Bộ đếm `ai.shopaikey.spend` nằm ở SQL và tiếp tục qua restart. Sau nghiệm thu, có thể phục hồi overlay fixture và gỡ tệp credential tạm. Riêng LangSmith chỉ xuất metadata đã lọc từ graph.
+
 ## Chuyển lên VPS hoặc cloud
 
 Build cùng hai Dockerfile và giữ digest. Khi có máy chủ công khai, dùng [Compose production](../compose.yaml) với URL HTTPS và chứng thư công khai, SQL Server do môi trường đó quản lý, SMTP, OAuth và secrets của môi trường. Build lại FE với URL của đích. Chạy migration trước rollout, giữ bản sao lưu và cặp image trước. Xác minh callback OAuth, webhook, SMTP giao nhận và grader trên đúng đích trước khi chốt Remote Staging.
