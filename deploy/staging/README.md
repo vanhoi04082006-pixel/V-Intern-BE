@@ -30,6 +30,8 @@ sudo curl --fail --cacert "$runtime/certs/ca.pem" https://localhost:8443/api/v1/
 
 API và migrations bắt buộc mã hóa SQL, xác minh CA và kết nối theo tên `sql`. Kiểm tra health lần nữa sau restart. Kiểm tra trạng thái hồ sơ, số booking và hộp thư Mailpit. Đo tài nguyên bằng `docker stats --no-stream`. Nginx ghi access log JSON theo mã yêu cầu, mã phản hồi và thời gian. Docker giới hạn số tệp log mỗi container.
 
+Trên Windows, dùng script khởi động grader của workspace để giữ distro WSL hoạt động. Kiểm tra ổ E trước khi nạp image vì Docker cần chỗ cho cả lớp nén và lớp đã giải nén. Sau khi nạp, xác minh health của container và kiểm tra tệp bắt buộc trong runtime. Bài kiểm thử `browser-smoke.mjs` dùng Playwright của FE, tài khoản bootstrap và vân tay khóa công khai của chứng thư staging. Trace chỉ được lưu ở bước chưa đăng nhập. Rate limit của ứng dụng vẫn chạy trong bài test. Đặt `VINTERN_STAGING_WSL_ADVANCE_SCRIPT` thành đường dẫn WSL của `advance-test-slot.sh` để thử phỏng vấn và nội quy với giờ hẹn mô phỏng. Script chỉ sửa đúng một lịch được tạo cho người dùng tổng hợp trên DB Local Staging.
+
 Fixture là overlay riêng. Nó chặn request Gemini có khóa vô hiệu trước khi gửi ra mạng, rồi trả dữ liệu tổng hợp tại transport để giữ nguyên validator, LangChain, worker và SQL. Dùng `QA_FAIL_TIMEOUT`, `QA_FAIL_NETWORK`, `QA_FAIL_429`, `QA_FAIL_500`, `QA_FAIL_502`, `QA_FAIL_503`, `QA_FAIL_504`, `QA_FAIL_JSON`, `QA_FAIL_PARTIAL` hoặc `QA_FAIL_SCORE` tại ô ví dụ quy chuẩn khi kiểm lỗi. Chỉ bật overlay với hồ sơ tổng hợp.
 
 ## Chuyển lên VPS hoặc cloud

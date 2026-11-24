@@ -71,7 +71,9 @@ globalThis.fetch = async (target, init) => {
   });
   if (input.plannedQuestion) return completion(buildTestInterviewPayload({ task: "interview_next_question", input }));
   if ("needsFollowUp" in properties) return completion(buildTestInterviewPayload({ task: "interview_follow_up", input }));
-  if ("technicalScore" in properties || "technicalScore" in input) return completion(buildTestInterviewPayload({ task: "recruitment-evaluation", input }));
+  if (Array.isArray(input.careerCatalog) && Array.isArray(input.answers)) {
+    return completion(buildTestInterviewPayload({ task: "recruitment-evaluation", input }));
+  }
   if (input.question && /ví dụ|clarif|gợi ý/i.test(prompt)) return completion(buildTestInterviewPayload({ task: "clarify_interview_question", input }));
   if ("sprints" in properties) return completion(buildTestSprintPlan(input));
   return Response.json({}, { status: 400 });
