@@ -21,7 +21,7 @@ export function safeAgentEvent(input: Record<string, unknown>): Record<string, u
   if (typeof input.errorCode === 'string' && /^(AGENT|AI|KNOWLEDGE)_[A-Z_]{1,55}$/.test(input.errorCode)) safe.errorCode = input.errorCode;
   for (const key of ['model', 'requestedModel']) {
     const model = input[key];
-    if (typeof model === 'string' && /^(?:gemini|gpt)-[a-z0-9.-]{1,60}$/.test(model)) safe[key] = model;
+    if (typeof model === 'string' && model.length <= 67 && /^(?:gemini-|gpt[-:])[a-z0-9.-]+(?::[a-z0-9.-]+)*$/.test(model)) safe[key] = model;
   }
   if (input.provider === 'shopaikey' || input.provider === 'shopaikey-gemini') safe.provider = input.provider;
   if (typeof input.fallbackUsed === 'boolean') safe.fallbackUsed = input.fallbackUsed;

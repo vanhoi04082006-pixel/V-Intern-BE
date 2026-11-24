@@ -14,6 +14,10 @@ describe('Agent telemetry allowlist', () => {
     expect(safeAgentEvent({ steps: -1, inputTokens: Infinity, latencyMs: NaN, model: 'gemini-2.5-flash', status: 'secret',
       promptVersion: 'knowledge-assistant-v1', policyVersion: 'agent-runtime-v1' })).toEqual({ model: 'gemini-2.5-flash', promptVersion: 'knowledge-assistant-v1', policyVersion: 'agent-runtime-v1' });
   });
+  it('retains the gateway model alias alongside the requested model', () => {
+    expect(safeAgentEvent({ model: 'gpt:5:mini-2025-08-07', requestedModel: 'gpt-5-mini', provider: 'shopaikey' }))
+      .toEqual({ model: 'gpt:5:mini-2025-08-07', requestedModel: 'gpt-5-mini', provider: 'shopaikey' });
+  });
   it('preserves local events when cloud delivery is unavailable without logging its raw error', async () => {
     const query = jest.fn().mockImplementation(async (sql: string) => sql.startsWith('SELECT') ? [{ createdAt: new Date('2026-10-24T01:00:00.000Z'), starts: 1 }] : []), cloud = jest.spyOn(Client.prototype, 'createRun').mockRejectedValue(Error('private transport details'));
     try {

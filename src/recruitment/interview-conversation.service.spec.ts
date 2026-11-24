@@ -171,7 +171,12 @@ describe("clarification concurrency", () => {
 
   it("persists the clarification when the same owned turn remains active", async () => {
     const h = harness();
-    await h.service.clarify(userId, sessionId);
+    await h.service.clarify(userId, sessionId, "  Cần nói về ví dụ hay kết quả?  ");
+    expect(h.ai.generateStructuredWithRun).toHaveBeenCalledWith(expect.objectContaining({
+      request: expect.objectContaining({
+        input: expect.objectContaining({ clarificationRequest: "Cần nói về ví dụ hay kết quả?" }),
+      }),
+    }));
     expect(h.clarification()).toBe("Tell us a little about yourself.");
   });
 
