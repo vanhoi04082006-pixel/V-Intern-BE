@@ -58,6 +58,8 @@ export interface AiStructuredResult<T> {
   data: T;
   provider: string;
   model: string;
+  /** Explicit model identifier returned by the gateway when it is available. */
+  reportedModel?: string | null;
   latencyMs: number;
   inputTokens: number | null;
   outputTokens: number | null;
