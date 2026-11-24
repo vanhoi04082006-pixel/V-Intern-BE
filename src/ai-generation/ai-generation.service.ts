@@ -264,7 +264,7 @@ export class AiGenerationService {
     slots: ProjectRoleSlot[],
     technologies: Array<{ technology: string }>,
     snapshot: { version: number; definition: Record<string, unknown> } | null,
-    opts: { sprintCount?: number; startDate?: string; actorId?: string | null },
+    opts: { sprintCount?: number; suggestedSprintCount?: number; startDate?: string; actorId?: string | null },
   ): Promise<{ data: SprintPlan; warnings: PlanWarning[]; run: { id: string; provider: string; model: string; status: string } }> {
     let data: SprintPlan;
     let run: { id: string; provider: string; model: string; status: string };
@@ -290,7 +290,7 @@ export class AiGenerationService {
             slots: slots.map((s) => ({ role: s.roleCode, required: s.requiredCount })),
             members,
             template: this.templatePromptInput(snapshot),
-            sprintCount: opts.sprintCount ?? Math.min(4, Math.max(1, members.length > 4 ? 4 : 2)),
+            sprintCount: opts.sprintCount ?? opts.suggestedSprintCount ?? Math.min(4, Math.max(1, members.length > 4 ? 4 : 2)),
             exactSprintCount: opts.sprintCount !== undefined,
             startDate: opts.startDate ?? session.startDate,
           },
@@ -549,7 +549,7 @@ export class AiGenerationService {
    * Stale `generating` rows (> 30 min, crashed trigger) are failed over.
    */
   async generatePlan(
-    input: { projectId: string; sessionId: string; sprintCount?: number; startDate?: string; requestId?: string; regenerate?: boolean },
+    input: { projectId: string; sessionId: string; sprintCount?: number; suggestedSprintCount?: number; startDate?: string; requestId?: string; regenerate?: boolean },
     ctx: ActorContext,
   ) {
     const o = await this.ownership(ctx.actorId);
@@ -645,7 +645,7 @@ export class AiGenerationService {
     slots: ProjectRoleSlot[],
     technologies: Array<{ technology: string }>,
     snapshot: { version: number; definition: Record<string, unknown> } | null,
-    input: { sprintCount?: number; startDate?: string },
+    input: { sprintCount?: number; suggestedSprintCount?: number; startDate?: string },
     ctx: ActorContext,
   ): Promise<void> {
     let data: SprintPlan | undefined;
@@ -653,6 +653,7 @@ export class AiGenerationService {
     try {
       const result = await this.runGeneration(project, session, members, slots, technologies, snapshot, {
         sprintCount: input.sprintCount,
+        suggestedSprintCount: input.suggestedSprintCount,
         startDate: input.startDate,
         actorId: ctx.actorId,
       });

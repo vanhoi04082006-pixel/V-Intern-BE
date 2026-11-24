@@ -169,7 +169,7 @@ export class SessionsController {
         );
         const sprintCount = Math.min(8, Math.max(1, Math.ceil(days / 14)));
         await this.generations.generatePlan(
-          { projectId, sessionId, sprintCount },
+          { projectId, sessionId, suggestedSprintCount: sprintCount },
           { actorId, ip: clientIp(req), userAgent: userAgent(req) },
         );
       } catch (err) {
