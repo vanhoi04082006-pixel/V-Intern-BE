@@ -19,6 +19,12 @@ const sprint = (overrides: Record<string, unknown> = {}) => ({
 });
 
 describe('validateSprintPlan', () => {
+  it('requires the explicitly requested sprint count before the draft can be shown', () => {
+    const raw = { sprints: [sprint(), sprint({ name: 'Extra sprint', startDate: '2026-11-15', endDate: '2026-11-30', tasks: [] })] };
+    expect(() => validateSprintPlan(raw, 1)).toThrow(expect.objectContaining({ reason: 'SPRINT_PLAN_COUNT_MISMATCH' }));
+    expect(validateSprintPlan({ sprints: [sprint()] }, 1).sprints).toHaveLength(1);
+    expect(validateSprintPlan(raw).sprints).toHaveLength(2);
+  });
   it('preserves task outputs, estimates, skills, subtasks and milestone dependencies', () => {
     const plan = validateSprintPlan({ milestones: [{ key: 'm1', title: 'Ready for demo', dueDate: '2026-11-10', taskKeys: ['api', 'ui'] }], sprints: [sprint({ startDate: '2026-11-01', endDate: '2026-11-14', tasks: [
       { key: 'api', title: 'API', dueDate: '2026-11-04', expectedOutput: 'Validated endpoint', estimatedHours: 4, skillTags: ['REST'], complexity: 'beginner' },

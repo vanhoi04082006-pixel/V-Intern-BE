@@ -205,11 +205,12 @@ function plannedSprint(raw: unknown, index: number): PlannedSprint {
   };
 }
 
-export function validateSprintPlan(raw: unknown): SprintPlan {
+export function validateSprintPlan(raw: unknown, expectedSprintCount?: number): SprintPlan {
   const v = record(raw, 'plan');
   if (!Array.isArray(v.sprints)) fail('plan.sprints must be an array');
   if (v.sprints.length === 0) fail('plan must contain at least one sprint');
   if (v.sprints.length > MAX_SPRINTS) fail(`plan has too many sprints (max ${MAX_SPRINTS})`);
+  if (expectedSprintCount !== undefined && v.sprints.length !== expectedSprintCount) fail('SPRINT_PLAN_COUNT_MISMATCH');
   const plan: SprintPlan = { sprints: v.sprints.map((s, i) => plannedSprint(s, i)) };
   if (v.milestones !== undefined) {
     if (!Array.isArray(v.milestones) || v.milestones.length > 20) fail('milestones must be an array of at most 20');

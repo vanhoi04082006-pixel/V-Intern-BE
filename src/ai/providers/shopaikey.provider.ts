@@ -43,7 +43,7 @@ async function readJson(response: Response): Promise<unknown> {
 interface ChatEnvelope {
   model?: unknown;
   choices?: Array<{ finish_reason?: string; message?: { content?: unknown } }>;
-  usage?: { prompt_tokens?: number; completion_tokens?: number };
+  usage?: { prompt_tokens?: number; completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } };
 }
 
 function tokenCount(value: unknown): number | null {
@@ -127,13 +127,19 @@ export class ShopAiKeyProvider implements AiProvider {
         : { type: 'json_object' },
       stream: false,
     }, signal) as ChatEnvelope | null;
-    const tokens = { inputTokens: tokenCount(response?.usage?.prompt_tokens), outputTokens: tokenCount(response?.usage?.completion_tokens) };
+    const reasoning = tokenCount(response?.usage?.completion_tokens_details?.reasoning_tokens);
+    const tokens = {
+      inputTokens: tokenCount(response?.usage?.prompt_tokens),
+      outputTokens: tokenCount(response?.usage?.completion_tokens),
+      ...(reasoning !== null && { reasoningTokens: reasoning }),
+    };
     request.observeUsage?.(tokens);
     const choice = response?.choices?.[0];
-    if (choice?.finish_reason !== 'stop' || typeof choice.message?.content !== 'string') throw new AiInvalidResponseError('ShopAIKey did not return a complete JSON result');
+    if (choice?.finish_reason === 'length') throw new AiInvalidResponseError('SHOPAIKEY_COMPLETION_TOKEN_LIMIT');
+    if (choice?.finish_reason !== 'stop' || typeof choice.message?.content !== 'string') throw new AiInvalidResponseError('SHOPAIKEY_COMPLETION_STOPPED');
     let parsed: unknown;
     try { parsed = JSON.parse(choice.message.content) as unknown; }
-    catch { throw new AiInvalidResponseError('ShopAIKey completion is not JSON'); }
+    catch { throw new AiInvalidResponseError('SHOPAIKEY_COMPLETION_INVALID_JSON'); }
     const reportedModel = safeModel(response?.model) && !response.model.includes(this.apiKey) ? response.model : null;
     return {
       data: request.validate(parsed), provider: this.name,

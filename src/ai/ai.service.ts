@@ -139,8 +139,9 @@ export class AiService {
           outputTokens: safeSqlTokens(observed.usage.outputTokens),
         }),
       });
-      const reason = err instanceof AiInvalidResponseError && /^(?:CV_QUALITY|GEMINI_COMPLETION)_[A-Z_]{1,40}$/.test(err.reason) ? ` (${err.reason})` : '';
-      this.logger.warn(`AI run ${run.id} failed: ${code}${reason}`);
+      const reason = err instanceof AiInvalidResponseError && /^(?:CV_QUALITY|GEMINI_COMPLETION|SHOPAIKEY_COMPLETION|SPRINT_PLAN)_[A-Z_]{1,40}$/.test(err.reason) ? ` (${err.reason})` : '';
+      const reasoning = safeSqlTokens(observed.usage?.reasoningTokens ?? null);
+      this.logger.warn(`AI run ${run.id} failed: ${code}${reason}${reasoning === null ? '' : ` reasoningTokens=${reasoning}`}`);
       throw err;
     }
   }

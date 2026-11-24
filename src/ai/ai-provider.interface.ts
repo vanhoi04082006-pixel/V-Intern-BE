@@ -59,6 +59,8 @@ export interface AiStructuredRequest<T> {
 export interface AiTokenUsage {
   inputTokens: number | null;
   outputTokens: number | null;
+  /** Subset of billed completion tokens reported by a reasoning model. */
+  reasoningTokens?: number;
   /** Output tokens including reasoning when the transport reports how they are billed. */
   billedOutputTokens?: number | null;
 }

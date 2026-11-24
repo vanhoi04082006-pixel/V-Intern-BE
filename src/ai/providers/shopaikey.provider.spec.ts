@@ -51,6 +51,17 @@ describe('ShopAIKey account discovery and isolated text adapter', () => {
       await expect(new ShopAiKeyProvider(key, model, 25, transport).generateStructured(request)).rejects.toMatchObject({ code: 'AI_PROVIDER_TIMEOUT' });
     } finally { clearTimeout(keepAlive); }
     const truncated = mockFetch({ choices: [{ finish_reason: 'length', message: { content: '{}' } }] });
-    await expect(new ShopAiKeyProvider(key, model, 1000, truncated).generateStructured(request)).rejects.toMatchObject({ code: 'AI_INVALID_RESPONSE' });
+    await expect(new ShopAiKeyProvider(key, model, 1000, truncated).generateStructured(request)).rejects.toMatchObject({ code: 'AI_INVALID_RESPONSE', reason: 'SHOPAIKEY_COMPLETION_TOKEN_LIMIT' });
+  });
+
+  it('captures billed and reasoning tokens before rejecting a truncated reasoning completion', async () => {
+    const transport = mockFetch({
+      choices: [{ finish_reason: 'length', message: { content: 'partial' } }],
+      usage: { prompt_tokens: 120, completion_tokens: 1600, completion_tokens_details: { reasoning_tokens: 1280 } },
+    });
+    const observeUsage = jest.fn();
+    const provider = new ShopAiKeyProvider(key, model, 1000, transport, 'low');
+    await expect(provider.generateStructured({ ...request, observeUsage })).rejects.toMatchObject({ reason: 'SHOPAIKEY_COMPLETION_TOKEN_LIMIT' });
+    expect(observeUsage).toHaveBeenCalledWith({ inputTokens: 120, outputTokens: 1600, reasoningTokens: 1280 });
   });
 });
