@@ -5,13 +5,49 @@ import {
   OnModuleDestroy,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { randomUUID } from "node:crypto";
-import { DataSource } from "typeorm";
-import { AiProviderTimeoutError, isRetryableAiError } from "../ai/ai-errors";
-import { ApplicationsService } from "./applications.service";
+import { createHash, randomInt, randomUUID } from "node:crypto";
+import { DataSource, QueryFailedError } from "typeorm";
+import {
+  aiErrorCode,
+  AiProviderTimeoutError,
+  isRetryableAiError,
+} from "../ai/ai-errors";
+import { AgentRuntimeError } from "../agents/contracts/agent-errors";
+import { validateCvFacts, validateRoleMatch } from "./application-policy";
+import { ApplicationsService, CandidateApplication } from "./applications.service";
 import { IntakeAgents } from "./intake-agents.service";
 import { InterviewBookingsService } from "./interview-bookings.service";
 import { CvScreeningService } from "./cv-screening.service";
+
+const maxWorkerAttempts = 3;
+const technicalFailureMessage =
+  "Hệ thống chưa xử lý xong CV do lỗi kỹ thuật. Hồ sơ sẽ cần được xử lý lại.";
+
+type ClaimedApplication = CandidateApplication & {
+  factsJson: string | null;
+  matchJson: string | null;
+  matchContextHash: string | null;
+  processingAttempt: number;
+  workerAttempts: number;
+  priorWorkerAttempts: number;
+};
+
+function readCheckpoint<T>(json: string | null, validate: (value: unknown) => T): T | null {
+  if (!json) return null;
+  try {
+    return validate(JSON.parse(json));
+  } catch {
+    return null;
+  }
+}
+
+function isTransientSqlError(error: unknown) {
+  if (!(error instanceof QueryFailedError)) return false;
+  const driver = error.driverError as { number?: number; code?: string };
+  return [1205, 1222].includes(driver.number ?? 0) ||
+    ["ETIMEOUT", "ESOCKET", "ECONNRESET", "ENOTOPEN", "ECONNCLOSED"].includes(driver.code ?? "");
+}
+
 @Injectable()
 export class ApplicationWorkflow
   implements OnApplicationBootstrap, OnModuleDestroy
@@ -47,11 +83,11 @@ export class ApplicationWorkflow
   }
   async retry(actor: string, roundId: string, id: string) {
     await this.apps.staffApplication(actor, roundId, id);
-    await this.db.query(
-      "UPDATE cv_applications SET status='queued',lastCode=NULL,processingAttempt=processingAttempt+1 WHERE id=@0 AND status IN('failed','waitlisted')",
+    const changed = await this.db.query(
+      "UPDATE cv_applications SET status='queued',lastCode=NULL,workerAttempts=0,leaseToken=NULL,leaseUntil=NULL,updatedAt=SYSUTCDATETIME() OUTPUT inserted.id WHERE id=@0 AND status IN('failed','waitlisted')",
       [id],
     );
-    return { queued: true };
+    return { queued: changed.length > 0 };
   }
   async tick() {
     if (this.running) return 0;
@@ -59,16 +95,27 @@ export class ApplicationWorkflow
     const lease = randomUUID();
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     try {
-      const [app] = await this.db.query(
-        `;WITH due AS(SELECT TOP(1) * FROM cv_applications WITH(UPDLOCK,ROWLOCK) WHERE verifiedAt IS NOT NULL AND (status='queued' OR status='analyzing' AND leaseUntil<=SYSUTCDATETIME()) ORDER BY createdAt)
-        UPDATE due SET status='analyzing',leaseToken=@0,leaseUntil=DATEADD(second,90,SYSUTCDATETIME()) OUTPUT inserted.*`,
-        [lease],
+      const [app]: ClaimedApplication[] = await this.db.query(
+        `;WITH due AS(
+          SELECT TOP(1) * FROM cv_applications WITH(UPDLOCK,ROWLOCK)
+          WHERE verifiedAt IS NOT NULL
+          AND (status='queued' OR status='analyzing' AND (leaseUntil IS NULL OR leaseUntil<=SYSUTCDATETIME()))
+          ORDER BY createdAt,id
+        )
+        UPDATE due SET status='analyzing',leaseToken=@0,leaseUntil=DATEADD(second,90,SYSUTCDATETIME()),
+          workerAttempts=CASE WHEN workerAttempts<@1 THEN workerAttempts+1 ELSE workerAttempts END,
+          processingAttempt=processingAttempt+1,updatedAt=SYSUTCDATETIME()
+        OUTPUT inserted.*,deleted.workerAttempts AS priorWorkerAttempts`,
+        [lease, maxWorkerAttempts],
       );
       if (!app) return 0;
+      if (app.priorWorkerAttempts >= maxWorkerAttempts) {
+        return await this.finish(app.id, lease, "failed", technicalFailureMessage, "APPLICATION_LEASE_EXPIRED");
+      }
       heartbeat = setInterval(() => {
         void this.db
           .query(
-            "UPDATE cv_applications SET leaseUntil=DATEADD(second,90,SYSUTCDATETIME()) WHERE id=@0 AND leaseToken=@1",
+            "UPDATE cv_applications SET leaseUntil=DATEADD(second,90,SYSUTCDATETIME()) WHERE id=@0 AND leaseToken=@1 AND status='analyzing' AND leaseUntil>SYSUTCDATETIME()",
             [app.id, lease],
           )
           .catch(() => undefined);
@@ -79,7 +126,7 @@ export class ApplicationWorkflow
           "SELECT ownerId FROM recruitment_rounds WHERE id=@0 AND status<>'closed'",
           [app.roundId],
         );
-        if (!round) throw Error("ROUND_CLOSED");
+        if (!round) return await this.finish(app.id, lease, "failed", technicalFailureMessage, "ROUND_CLOSED");
         const policy = await this.screening?.latest(app.roundId);
         if (policy) {
           const result = await this.screening!.screen(round.ownerId, lease, app, policy);
@@ -96,18 +143,18 @@ export class ApplicationWorkflow
             "waitlisted",
             "Chưa có nghề đang tuyển đủ điều kiện. Hồ sơ được giữ trong danh sách chờ.",
           );
-        const facts = await this.agents.analyze(
-          round.ownerId,
-          app.id,
-          app.revision,
-          JSON.parse(app.segmentsJson ?? "[]"),
-          app.processingAttempt,
+        const segments = JSON.parse(app.segmentsJson ?? "[]");
+        const savedFacts = readCheckpoint(app.factsJson, (value) => validateCvFacts(value, segments));
+        const facts = savedFacts ?? await this.agents.analyze(
+          round.ownerId, app.id, app.revision, segments, app.processingAttempt,
         );
-        const factsSaved = await this.db.query(
-          "UPDATE cv_applications SET factsJson=@2 OUTPUT inserted.id WHERE id=@0 AND leaseToken=@1 AND status='analyzing'",
-          [app.id, lease, JSON.stringify(facts)],
-        );
-        if (!factsSaved.length) return 0;
+        if (!savedFacts) {
+          const saved = await this.db.query(
+            "UPDATE cv_applications SET factsJson=@2 OUTPUT inserted.id WHERE id=@0 AND leaseToken=@1 AND status='analyzing' AND leaseUntil>SYSUTCDATETIME()",
+            [app.id, lease, JSON.stringify(facts)],
+          );
+          if (!saved.length) return 0;
+        }
         if (!facts.facts.length || facts.confidence < 0.5)
           return await this.finish(
             app.id,
@@ -115,39 +162,33 @@ export class ApplicationWorkflow
             "needs_information",
             "CV chưa có đủ bằng chứng đáng tin cậy để chọn nghề. Vui lòng bổ sung CV.",
           );
-        const match = await this.agents.match(
-          round.ownerId,
-          app.id,
-          app.revision,
-          facts,
-          roles,
-          app.processingAttempt,
+        const catalog = [...roles].sort((a, b) => a.code.localeCompare(b.code));
+        const matchHash = createHash("sha256").update(JSON.stringify([
+          "cv-role-match-v1", app.revision, facts,
+          catalog.map(({ code, name, description, requiredSkillsJson }) => [code, name, description, requiredSkillsJson]),
+        ])).digest("hex");
+        const savedMatch = savedFacts && app.matchContextHash === matchHash
+          ? readCheckpoint(app.matchJson, (value) => validateRoleMatch(value, catalog.map((role) => role.code), facts.facts.length))
+          : null;
+        const match = savedMatch ?? await this.agents.match(
+          round.ownerId, app.id, app.revision, facts, catalog, app.processingAttempt,
         );
-        await this.db.query(
-          "UPDATE cv_applications SET matchJson=@2 WHERE id=@0 AND leaseToken=@1 AND status='analyzing'",
-          [app.id, lease, JSON.stringify(match)],
+        const matchedRole = match.confidence >= 0.5 ? match.roleCode : null;
+        const updated = await this.db.query(
+          "UPDATE cv_applications SET matchJson=@2,matchedRole=@3,matchContextHash=@4 OUTPUT inserted.id WHERE id=@0 AND leaseToken=@1 AND status='analyzing' AND leaseUntil>SYSUTCDATETIME()",
+          [app.id, lease, JSON.stringify(match), matchedRole, matchHash],
         );
-        if (!match.roleCode || match.confidence < 0.5)
+        if (!updated.length) return 0;
+        if (!matchedRole)
           return await this.finish(
             app.id,
             lease,
             "needs_information",
             "Chưa tìm được nghề phù hợp với bằng chứng trong CV. Vui lòng bổ sung thông tin.",
           );
-        const updated = await this.db.query(
-          "UPDATE cv_applications SET factsJson=@2,matchJson=@3,matchedRole=@4 OUTPUT inserted.id WHERE id=@0 AND leaseToken=@1 AND status='analyzing'",
-          [
-            app.id,
-            lease,
-            JSON.stringify(facts),
-            JSON.stringify(match),
-            match.roleCode,
-          ],
-        );
-        if (!updated.length) return 0;
         const slots = await this.bookings.available(
           app.roundId,
-          match.roleCode,
+          matchedRole,
         );
         if (!slots.length)
           return await this.finish(
@@ -160,7 +201,7 @@ export class ApplicationWorkflow
           round.ownerId,
           app.id,
           app.revision,
-          match.roleCode,
+          matchedRole,
           slots,
           app.processingAttempt,
         );
@@ -183,26 +224,25 @@ export class ApplicationWorkflow
           );
         return 1;
       } catch (error) {
-        if ((error instanceof AiProviderTimeoutError || isRetryableAiError(error)) && app.processingAttempt < 2) {
+        const agentError = error instanceof AgentRuntimeError ? error : null;
+        const sqlTransient = isTransientSqlError(error);
+        const aiCode = aiErrorCode(error);
+        const code = agentError && /^AGENT_[A-Z_]{1,57}$/.test(agentError.code)
+          ? agentError.code
+          : sqlTransient ? "APPLICATION_SQL_TRANSIENT"
+          : aiCode === "AI_EVALUATION_FAILED" ? "APPLICATION_PROCESSING_FAILED" : aiCode;
+        const retryable = error instanceof AiProviderTimeoutError ||
+          isRetryableAiError(error) || sqlTransient ||
+          agentError?.retryable || agentError?.code === "AGENT_RUN_EXPIRED";
+        if (retryable && app.workerAttempts < maxWorkerAttempts) {
+          const backoffSeconds = 30 * 2 ** (app.workerAttempts - 1) + randomInt(0, 11);
           await this.db.query(
-            "UPDATE cv_applications SET leaseToken=NULL,leaseUntil=DATEADD(second,CAST(@2 AS int),SYSUTCDATETIME()),processingAttempt=processingAttempt+1,updatedAt=SYSUTCDATETIME() WHERE id=@0 AND leaseToken=@1",
-            [app.id, lease, 30 * (app.processingAttempt + 1)],
+            "UPDATE cv_applications SET leaseToken=NULL,leaseUntil=DATEADD(second,CAST(@2 AS int),SYSUTCDATETIME()),lastCode=@3,updatedAt=SYSUTCDATETIME() WHERE id=@0 AND leaseToken=@1 AND status='analyzing' AND leaseUntil>SYSUTCDATETIME()",
+            [app.id, lease, backoffSeconds, code],
           );
           return 1;
         }
-        const code =
-          error instanceof Error &&
-          "code" in error &&
-          typeof error.code === "string" &&
-          /^[A-Z_]{1,64}$/.test(error.code)
-            ? error.code
-            : "APPLICATION_PROCESSING_FAILED";
-        await this.db.query(
-          "UPDATE cv_applications SET status='failed',leaseToken=NULL,leaseUntil=NULL,lastCode=@2 WHERE id=@0 AND leaseToken=@1",
-          [app.id, lease, code],
-        );
-        // Error messages may contain model/CV text. Persist only the allowlisted code.
-        return 1;
+        return await this.finish(app.id, lease, "failed", technicalFailureMessage, code);
       }
     } finally {
       if (heartbeat) clearInterval(heartbeat);
@@ -214,11 +254,12 @@ export class ApplicationWorkflow
     lease: string,
     status: string,
     message: string,
+    code: string | null = null,
   ) {
     await this.db.transaction(async (em) => {
       const changed = await em.query(
-        "UPDATE cv_applications SET status=@2,leaseToken=NULL,leaseUntil=NULL,updatedAt=SYSUTCDATETIME() OUTPUT inserted.id WHERE id=@0 AND leaseToken=@1",
-        [id, lease, status],
+        "UPDATE cv_applications SET status=@2,leaseToken=NULL,leaseUntil=NULL,lastCode=@3,updatedAt=SYSUTCDATETIME() OUTPUT inserted.id WHERE id=@0 AND leaseToken=@1 AND status='analyzing' AND leaseUntil>SYSUTCDATETIME()",
+        [id, lease, status, code],
       );
       if (changed.length) await this.apps.event(em, id, status, message);
     });

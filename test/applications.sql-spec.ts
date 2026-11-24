@@ -1,7 +1,7 @@
 import { Test } from "@nestjs/testing";
 import { ConfigService } from "@nestjs/config";
 import { INestApplication, ValidationPipe } from "@nestjs/common";
-import { DataSource } from "typeorm";
+import { DataSource, QueryFailedError } from "typeorm";
 import { randomUUID } from "node:crypto";
 import { hash } from "bcryptjs";
 import PDFDocument from "pdfkit";
@@ -26,6 +26,7 @@ import { RecruitmentProfile } from "../src/recruitment/entities/recruitment-prof
 import { RecruitmentService } from "../src/recruitment/recruitment.service";
 import { ApplicationWorkflow } from "../src/applications/application-workflow.service";
 import { IntakeAgents } from "../src/applications/intake-agents.service";
+import { AiProviderError } from "../src/ai/ai-errors";
 import {
   AI_PROVIDER_TOKEN,
   AiStructuredRequest,
@@ -871,4 +872,139 @@ describe("verified public CV applications on SQL Server", () => {
       ]),
     ).rejects.toThrow();
   });
+
+  it("resumes after a coordinator 503 without repeating saved analysis or matching", async () => {
+    await db.query("UPDATE interview_slots SET capacity=100 WHERE roundId=@0", [roundId]);
+    const mail = email();
+    await submit(mail);
+    const candidate = await apps.candidate(await apps.verify(await verificationToken(mail)));
+    const agents = app.get(IntakeAgents);
+    const analyze = jest.spyOn(agents, "analyze");
+    const match = jest.spyOn(agents, "match");
+    const coordinate = jest.spyOn(agents, "coordinate");
+    const generate = deterministicProvider.generateStructured.bind(deterministicProvider);
+    let unavailable = true;
+    const transport = jest.spyOn(deterministicProvider, "generateStructured").mockImplementation(
+      async <T>(input: AiStructuredRequest<T>) => {
+        if (unavailable && input.task === "interview-coordination") {
+          throw new AiProviderError("server", "Fixture 503", { status: 503, retryable: true });
+        }
+        return generate(input);
+      },
+    );
+    const createWorker = () => new ApplicationWorkflow(db, app.get(ConfigService), apps, agents, bookings);
+    try {
+      expect(await createWorker().tick()).toBe(1);
+      const [paused] = await db.query("SELECT status,lastCode,factsJson,matchJson FROM cv_applications WHERE id=@0", [candidate.id]);
+      expect(paused).toMatchObject({
+        status: "analyzing",
+        lastCode: "AI_PROVIDER_UNAVAILABLE",
+        factsJson: expect.any(String),
+        matchJson: expect.any(String),
+      });
+      expect(await createWorker().tick()).toBe(0);
+      unavailable = false;
+      await db.query("UPDATE cv_applications SET leaseUntil=DATEADD(second,-1,SYSUTCDATETIME()) WHERE id=@0", [candidate.id]);
+      expect(await Promise.all([createWorker().tick(), createWorker().tick()])).toEqual(expect.arrayContaining([0, 1]));
+      expect(analyze).toHaveBeenCalledTimes(1);
+      expect(match).toHaveBeenCalledTimes(1);
+      expect(coordinate).toHaveBeenCalledTimes(2);
+      const [result] = await db.query(`SELECT a.status,a.workerAttempts,a.lastCode,
+        (SELECT COUNT(*) FROM interview_bookings b WHERE b.applicationId=a.id) bookings,
+        (SELECT COUNT(*) FROM users u WHERE u.email=a.email) accounts
+        FROM cv_applications a WHERE a.id=@0`, [candidate.id]);
+      expect(result).toEqual({ status: "booked", workerAttempts: 2, lastCode: null, bookings: 1, accounts: 1 });
+    } finally {
+      analyze.mockRestore();
+      match.mockRestore();
+      coordinate.mockRestore();
+      transport.mockRestore();
+    }
+  }, 60000);
+
+  it("uses a new matching check after the recruiting catalog changes", async () => {
+    const mail = email();
+    await submit(mail);
+    const candidate = await apps.candidate(await apps.verify(await verificationToken(mail)));
+    const agents = app.get(IntakeAgents);
+    const analyze = jest.spyOn(agents, "analyze");
+    const match = jest.spyOn(agents, "match");
+    const coordinate = jest.spyOn(agents, "coordinate").mockRejectedValueOnce(
+      new AiProviderError("rate_limited", "Fixture 429", { status: 429, retryable: true }),
+    );
+    const workflow = new ApplicationWorkflow(db, app.get(ConfigService), apps, agents, bookings);
+    try {
+      expect(await workflow.tick()).toBe(1);
+      const [prior] = await db.query("SELECT matchContextHash FROM cv_applications WHERE id=@0", [candidate.id]);
+      await db.query("UPDATE career_roles SET description=N'Revised catalog' WHERE code='g3-sixth'");
+      await db.query("UPDATE cv_applications SET leaseUntil=DATEADD(second,-1,SYSUTCDATETIME()) WHERE id=@0", [candidate.id]);
+      expect(await workflow.tick()).toBe(1);
+      expect(analyze).toHaveBeenCalledTimes(1);
+      expect(match).toHaveBeenCalledTimes(2);
+      const [result] = await db.query("SELECT status,matchContextHash FROM cv_applications WHERE id=@0", [candidate.id]);
+      expect(result.status).toBe("booked");
+      expect(result.matchContextHash).not.toBe(prior.matchContextHash);
+    } finally {
+      analyze.mockRestore();
+      match.mockRestore();
+      coordinate.mockRestore();
+      await db.query("UPDATE career_roles SET description=N'Small mobile app' WHERE code='g3-sixth'");
+    }
+  }, 60000);
+
+  it("terminally records exhausted abandoned claims and grants a manual retry a fresh budget", async () => {
+    const mail = email();
+    await submit(mail);
+    const candidate = await apps.candidate(await apps.verify(await verificationToken(mail)));
+    await db.query(`UPDATE cv_applications SET status='analyzing',leaseToken=NEWID(),
+      leaseUntil=DATEADD(second,-1,SYSUTCDATETIME()),workerAttempts=3,processingAttempt=3 WHERE id=@0`, [candidate.id]);
+    const agents = app.get(IntakeAgents);
+    const analyze = jest.spyOn(agents, "analyze");
+    const workflow = new ApplicationWorkflow(db, app.get(ConfigService), apps, agents, bookings);
+    try {
+      expect(await workflow.tick()).toBe(1);
+      expect(analyze).not.toHaveBeenCalled();
+      const [failed] = await db.query("SELECT status,lastCode,userId FROM cv_applications WHERE id=@0", [candidate.id]);
+      expect(failed).toEqual({ status: "failed", lastCode: "APPLICATION_LEASE_EXPIRED", userId: null });
+      expect(await workflow.retry(owner.id, roundId, candidate.id)).toEqual({ queued: true });
+      expect(await workflow.retry(owner.id, roundId, candidate.id)).toEqual({ queued: false });
+      expect(await workflow.tick()).toBe(1);
+      expect(analyze).toHaveBeenCalledTimes(1);
+      const [result] = await db.query("SELECT status,workerAttempts,processingAttempt FROM cv_applications WHERE id=@0", [candidate.id]);
+      expect(result).toEqual({ status: "booked", workerAttempts: 1, processingAttempt: 5 });
+    } finally {
+      analyze.mockRestore();
+    }
+  }, 60000);
+
+  it("recovers after a transient SQL write failure without discarding the committed CV analysis", async () => {
+    const mail = email();
+    await submit(mail);
+    const candidate = await apps.candidate(await apps.verify(await verificationToken(mail)));
+    const agents = app.get(IntakeAgents);
+    const analyze = jest.spyOn(agents, "analyze");
+    const query = db.query.bind(db);
+    const failWrite = jest.spyOn(db, "query").mockImplementation(async (sql, parameters) => {
+      if (sql.startsWith("UPDATE cv_applications SET matchJson")) {
+        const deadlock = Object.assign(new Error("Synthetic SQL deadlock"), { number: 1205 });
+        throw new QueryFailedError(sql, [], deadlock);
+      }
+      return query(sql, parameters);
+    });
+    const workflow = new ApplicationWorkflow(db, app.get(ConfigService), apps, agents, bookings);
+    try {
+      expect(await workflow.tick()).toBe(1);
+      const [waiting] = await db.query("SELECT status,lastCode,userId,factsJson FROM cv_applications WHERE id=@0", [candidate.id]);
+      expect(waiting).toMatchObject({ status: "analyzing", lastCode: "APPLICATION_SQL_TRANSIENT", userId: null, factsJson: expect.any(String) });
+      failWrite.mockRestore();
+      await db.query("UPDATE cv_applications SET leaseUntil=DATEADD(second,-1,SYSUTCDATETIME()) WHERE id=@0", [candidate.id]);
+      expect(await workflow.tick()).toBe(1);
+      expect(analyze).toHaveBeenCalledTimes(1);
+      const [result] = await db.query("SELECT status,workerAttempts,lastCode FROM cv_applications WHERE id=@0", [candidate.id]);
+      expect(result).toEqual({ status: "booked", workerAttempts: 2, lastCode: null });
+    } finally {
+      failWrite.mockRestore();
+      analyze.mockRestore();
+    }
+  }, 60000);
 });

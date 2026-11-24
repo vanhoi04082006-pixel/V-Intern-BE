@@ -142,7 +142,7 @@ export class RecruitmentRoundsService {
       ],
     );
     await this.db.query(
-      "UPDATE cv_applications SET status='queued' WHERE roundId=@0 AND status='waitlisted'",
+      "UPDATE cv_applications SET status='queued',workerAttempts=0,leaseToken=NULL,leaseUntil=NULL,lastCode=NULL,updatedAt=SYSUTCDATETIME() WHERE roundId=@0 AND status='waitlisted'",
       [roundId],
     );
     return this.detail(actor, roundId);

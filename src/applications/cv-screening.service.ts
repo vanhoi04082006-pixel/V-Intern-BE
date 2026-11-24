@@ -81,11 +81,11 @@ export class CvScreeningService {
     const report = await this.evaluate(actor, app.id, policy, await this.storage.read(app.fileId), app.fileFormat, JSON.parse(app.segmentsJson ?? '[]'));
     const decision = report.score === null ? 'needs_information' : report.score < policy.threshold ? 'cv_rejected' : 'pass';
     return this.db.transaction(async em => {
-      const [active] = await em.query("SELECT id FROM cv_applications WITH(UPDLOCK,HOLDLOCK) WHERE id=@0 AND revision=@1 AND leaseToken=@2 AND status='analyzing'", [app.id, app.revision, lease]);
+      const [active] = await em.query("SELECT id FROM cv_applications WITH(UPDLOCK,HOLDLOCK) WHERE id=@0 AND revision=@1 AND leaseToken=@2 AND status='analyzing' AND leaseUntil>SYSUTCDATETIME()", [app.id, app.revision, lease]);
       if (!active) return 'stale';
       const [current] = await em.query("SELECT TOP(1) version FROM cv_screening_rubrics WITH(HOLDLOCK) WHERE roundId=@0 ORDER BY version DESC", [app.roundId]);
       if (current?.version !== policy.version) {
-        await em.query("UPDATE cv_applications SET status='queued',leaseToken=NULL,leaseUntil=NULL WHERE id=@0", [app.id]);
+        await em.query("UPDATE cv_applications SET status='queued',workerAttempts=0,leaseToken=NULL,leaseUntil=NULL,lastCode=NULL WHERE id=@0", [app.id]);
         return 'stale';
       }
       await em.query('INSERT INTO cv_screening_reports(applicationId,revision,rubricVersion,aiRunId,score,report) VALUES(@0,@1,@2,@3,@4,@5)', [app.id, app.revision, policy.version, report.runId, report.score, JSON.stringify(report.assessments)]);

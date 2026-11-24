@@ -300,7 +300,7 @@ export class ApplicationsService {
           retained = used.length > 0;
         }
         await em.query(
-          "UPDATE cv_applications SET fileId=@1,fileFormat=@2,fileSha256=@3,segmentsJson=@4,revision=revision+1,status=@5,factsJson=NULL,matchJson=NULL,matchedRole=NULL,updatedAt=SYSUTCDATETIME() WHERE id=@0",
+          "UPDATE cv_applications SET fileId=@1,fileFormat=@2,fileSha256=@3,segmentsJson=@4,revision=revision+1,status=@5,factsJson=NULL,matchJson=NULL,matchContextHash=NULL,matchedRole=NULL,workerAttempts=0,leaseToken=NULL,leaseUntil=NULL,lastCode=NULL,updatedAt=SYSUTCDATETIME() WHERE id=@0",
           [
             app.id,
             stored.id,
