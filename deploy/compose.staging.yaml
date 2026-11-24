@@ -137,7 +137,7 @@ services:
 
   proxy:
     <<: *service
-    image: nginx:1.28-alpine
+    image: ${VINTERN_PROXY_IMAGE:-nginx:1.30-alpine-slim}
     depends_on:
       api:
         condition: service_healthy

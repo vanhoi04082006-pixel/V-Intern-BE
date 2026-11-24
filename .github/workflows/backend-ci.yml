@@ -73,14 +73,16 @@ jobs:
           trap 'docker stop "$proxy_id" >/dev/null 2>&1 || true' EXIT
           proxy_addr="$(docker port "$proxy_id" 80/tcp)"
           status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
-            --retry 10 --retry-connrefused --connect-timeout 2 "http://$proxy_addr/health")"
+            --retry 10 --retry-connrefused --connect-timeout 2 "http://$proxy_addr/health?probe=vintern-ci-url-redaction")"
           test "$status" = 308
           docker exec "$proxy_id" nginx -t
-          docker logs "$proxy_id" | jq -Rse '
+          logs="$(docker logs "$proxy_id" 2>&1)"
+          ! grep -Fq 'vintern-ci-url-redaction' <<< "$logs"
+          jq -Rse '
             split("\n") | map(fromjson?) | any(.[];
               .status == "308" and .method == "GET" and
               (keys | sort) == ["bytesSent", "durationSeconds", "method", "requestId", "status"])
-          '
+          ' <<< "$logs"
       - name: Validate isolated staging configuration
         working-directory: deploy
         run: |

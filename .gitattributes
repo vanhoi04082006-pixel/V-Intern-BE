@@ -1,1 +1,2 @@
 grading-runner/*.sh text eol=lf
+deploy/staging/*.sh text eol=lf
