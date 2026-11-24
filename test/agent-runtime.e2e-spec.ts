@@ -67,6 +67,16 @@ it('fences concurrent workers and persists cancellation before any further tool 
   await expect(runtime.execute(admin, run.id)).rejects.toMatchObject({ code: 'AGENT_RUN_BUSY' });
   await runtime.cancel(admin, run.id); expect((await runtime.get(admin, run.id)).status).toBe('cancelled'); expect(model).not.toHaveBeenCalled();
 });
+it('repairs one malformed model decision while reserving another step and executing the tool once', async () => {
+  model.mockImplementationOnce(async ({ request }) => ({ data: request.validate({ ...decision, answer: 'Wrong branch' }) }));
+  const run = await start();
+  await runtime.execute(admin, run.id);
+  expect(await runtime.get(admin, run.id)).toMatchObject({ status: 'succeeded', steps: 4 });
+  expect(model.mock.calls.map(([call]) => call.promptVersion)).toEqual([
+    'knowledge-assistant-v1', 'knowledge-assistant-v1-repair1', 'knowledge-assistant-v1',
+  ]);
+  expect((await db.query('SELECT COUNT(*) count FROM agent_tool_receipts WHERE runId=@0', [run.id]))[0].count).toBe(1);
+});
 it.each([
   ['forbidden tool', { ...decision, toolName: 'shell' }, 'AGENT_TOOL_FORBIDDEN'],
   ['schema failure', { ...decision, actorId: 'forged' }, 'AGENT_DECISION_INVALID'],

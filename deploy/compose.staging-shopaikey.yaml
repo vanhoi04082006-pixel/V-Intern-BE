@@ -1,5 +1,7 @@
 # Combine with compose.staging.yaml. The accepted API image supplies the compiled router.
 # Keep this overlay separate from compose.staging-fixture.yaml.
+# For live AgentTelemetry, include AGENT_LANGSMITH_ENABLED, LANGSMITH_API_KEY
+# and the matching LANGSMITH_WORKSPACE_ID in the private env file.
 services:
   api:
     env_file:

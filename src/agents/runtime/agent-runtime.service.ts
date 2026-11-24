@@ -68,12 +68,23 @@ export class AgentRuntimeService implements OnModuleInit, OnModuleDestroy {
         .addNode('decide', async (data, options) => {
           await this.tools.authorize(actor, input.roleCode);
           const modelInput = { question: data.question, observations: data.observations };
-          // UTF-8 bytes upper-bound ordinary tokenizer input; reserve every possible provider retry before spending.
-          const reservation = (Buffer.byteLength(KNOWLEDGE_ASSISTANT_PROMPT + JSON.stringify(modelInput), 'utf8') + budget.maxOutputTokens) * (budget.maxRetries + 1);
-          await this.state.consume(lease, budget, reservation);
-          const result = await this.ai.generateStructuredWithRun({ feature: 'agent.knowledge-assistant', userId: actor, resourceType: 'agent_run', resourceId: id,
-            promptVersion: row.promptVersion, maxRetries: budget.maxRetries, signal: options?.signal, request: { task: 'knowledge-agent-decision', systemPrompt: KNOWLEDGE_ASSISTANT_PROMPT,
-              input: modelInput, schemaName: 'AgentDecision', outputSchema: agentDecisionJsonSchema, validate: validateAgentDecision, modelOptions: { temperature: 0.1, maxOutputTokens: budget.maxOutputTokens } } });
+          const decide = async (systemPrompt: string, promptVersion: string, maxRetries: number) => {
+            options?.signal?.throwIfAborted();
+            // Each attempt gets its own durable step and token reservation.
+            const reservation = (Buffer.byteLength(systemPrompt + JSON.stringify(modelInput), 'utf8') + budget.maxOutputTokens) * (maxRetries + 1);
+            await this.state.consume(lease, budget, reservation);
+            return this.ai.generateStructuredWithRun({ feature: 'agent.knowledge-assistant', userId: actor, resourceType: 'agent_run', resourceId: id,
+              promptVersion, maxRetries, signal: options?.signal, request: { task: 'knowledge-agent-decision', systemPrompt,
+                input: modelInput, schemaName: 'AgentDecision', outputSchema: agentDecisionJsonSchema, validate: validateAgentDecision, modelOptions: { temperature: 0.1, maxOutputTokens: budget.maxOutputTokens } } });
+          };
+          let result;
+          try {
+            result = await decide(KNOWLEDGE_ASSISTANT_PROMPT, row.promptVersion, budget.maxRetries);
+          } catch (error) {
+            if (!(error instanceof AgentRuntimeError) || error.code !== 'AGENT_DECISION_INVALID') throw error;
+            const repair = 'The last response violated the decision shape. Include all six fields and no extras. Example for a career catalog read: {"action":"tool","toolName":"career_role","query":"","answer":"","citationIds":[],"insufficientEvidence":false}. For a final answer set toolName to "none" and query to "". Follow the existing scope and citation requirements.';
+            result = await decide(KNOWLEDGE_ASSISTANT_PROMPT + '\n' + repair, row.promptVersion + '-repair1', 0);
+          }
           await this.state.recordUsage(lease, result.result.inputTokens, result.result.outputTokens);
           await this.telemetry.record(id, 'model', { model: result.result.model, requestedModel: result.result.requestedModel, provider: result.result.provider, fallbackUsed: result.result.fallbackUsed, estimatedMicrocredits: result.result.estimatedMicrocredits, inputTokens: result.result.inputTokens, outputTokens: result.result.outputTokens, latencyMs: result.result.latencyMs });
           return { decision: validateAgentDecision(result.data) };
