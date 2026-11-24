@@ -186,17 +186,21 @@ export class GeminiProvider implements AiProvider {
     };
     request.observeUsage?.(tokens);
     const candidate = envelope.candidates?.[0];
-    if (candidate?.finishReason && candidate.finishReason !== 'STOP') throw new AiInvalidResponseError(`completion did not finish (${candidate.finishReason})`);
+    if (candidate?.finishReason && candidate.finishReason !== 'STOP') {
+      throw new AiInvalidResponseError(candidate.finishReason === 'MAX_TOKENS'
+        ? 'GEMINI_COMPLETION_TOKEN_LIMIT'
+        : 'GEMINI_COMPLETION_STOPPED');
+    }
     const text = candidate?.content?.parts?.filter(p => p.thought !== true).map((p) => p.text ?? '').join('') ?? '';
     if (!text.trim()) {
-      throw new AiInvalidResponseError('empty completion');
+      throw new AiInvalidResponseError('GEMINI_COMPLETION_EMPTY');
     }
 
     let raw: unknown;
     try {
       raw = JSON.parse(text);
     } catch {
-      throw new AiInvalidResponseError('completion is not valid JSON');
+      throw new AiInvalidResponseError('GEMINI_COMPLETION_INVALID_JSON');
     }
 
     // Domain validator (request.validate) decides usability — the adapter

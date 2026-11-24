@@ -139,7 +139,7 @@ export class AiService {
           outputTokens: safeSqlTokens(observed.usage.outputTokens),
         }),
       });
-      const reason = err instanceof AiInvalidResponseError && /^CV_QUALITY_[A-Z_]{1,40}$/.test(err.reason) ? ` (${err.reason})` : '';
+      const reason = err instanceof AiInvalidResponseError && /^(?:CV_QUALITY|GEMINI_COMPLETION)_[A-Z_]{1,40}$/.test(err.reason) ? ` (${err.reason})` : '';
       this.logger.warn(`AI run ${run.id} failed: ${code}${reason}`);
       throw err;
     }
