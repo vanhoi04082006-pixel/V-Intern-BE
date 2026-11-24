@@ -69,6 +69,7 @@ export class AiService {
     if (!this.provider) {
       throw new AiProviderUnavailableError();
     }
+    params.signal?.throwIfAborted();
     const configured = this.provider instanceof GeminiProvider ? await this.runtime.effective() : null;
     const provider = configured && this.provider instanceof GeminiProvider ? this.provider.withRuntimeOptions(configured.policy) : this.provider;
 
@@ -92,10 +93,11 @@ export class AiService {
 
     try {
       const result = await withBoundedRetries(
-        () => provider.generateStructured(params.request),
-        { maxRetries: params.maxRetries === undefined ? (configured?.policy.maxRetries ?? this.config.get<number>('ai.maxRetries', 2))
+        () => provider.generateStructured(params.request, params.signal),
+        { signal: params.signal, maxRetries: params.maxRetries === undefined ? (configured?.policy.maxRetries ?? this.config.get<number>('ai.maxRetries', 2))
           : Math.min(configured?.policy.maxRetries ?? this.config.get<number>('ai.maxRetries', 2), params.maxRetries) },
       );
+      params.signal?.throwIfAborted();
       await this.runs.update(run.id, {
         status: 'succeeded',
         model: result.model,

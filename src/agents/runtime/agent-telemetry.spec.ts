@@ -27,4 +27,24 @@ describe('Agent telemetry allowlist', () => {
       expect(JSON.stringify(cloud.mock.calls)).not.toContain('private');
     } finally { cloud.mockRestore(); }
   });
+
+  it.each([1, 3])('does not propagate a telemetry SQL failure at write position %i', async (failurePosition) => {
+    let calls = 0;
+    const query = jest.fn().mockImplementation(async (sql: string) => {
+      calls++;
+      if (calls === failurePosition) throw Error('private database error');
+      return sql.startsWith('SELECT')
+        ? [{ createdAt: new Date('2026-10-24T01:00:00.000Z'), starts: 1, agentId: 'cv-analyst', agentVersion: 'v1' }]
+        : [];
+    });
+    const cloud = jest.spyOn(Client.prototype, 'createRun').mockResolvedValue(undefined);
+    try {
+      const telemetry = new AgentTelemetry({ db: { query } } as unknown as AgentStateStore,
+        new ConfigService({ AGENT_LANGSMITH_ENABLED: 'true', LANGSMITH_API_KEY: 'test-key' }));
+      await expect(telemetry.record('A9B114D7-54EC-4DBA-9B65-00893EF47A47', 'started')).resolves.toBeUndefined();
+      expect(query).toHaveBeenCalledTimes(failurePosition);
+    } finally {
+      cloud.mockRestore();
+    }
+  });
 });

@@ -67,5 +67,5 @@ export interface AiProvider {
   readonly name: string;
   readonly model: string;
   /** Single attempt: bounded by the provider's own timeout (spec 27). */
-  generateStructured<T>(request: AiStructuredRequest<T>): Promise<AiStructuredResult<T>>;
+  generateStructured<T>(request: AiStructuredRequest<T>, signal?: AbortSignal): Promise<AiStructuredResult<T>>;
 }

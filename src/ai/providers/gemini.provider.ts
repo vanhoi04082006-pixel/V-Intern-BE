@@ -81,12 +81,14 @@ export class GeminiProvider implements AiProvider {
     return new GeminiProvider({ apiKey: this.apiKey, model: options.model, timeoutMs: options.timeoutMs, fetchImpl: this.fetchImpl, endpoint: this.endpoint });
   }
 
-  async generateStructured<T>(request: AiStructuredRequest<T>): Promise<AiStructuredResult<T>> {
+  async generateStructured<T>(request: AiStructuredRequest<T>, parent?: AbortSignal): Promise<AiStructuredResult<T>> {
+    parent?.throwIfAborted();
     const startedAt = Date.now();
 
     // AbortController bounds EVERY attempt (spec 27). The signal is passed
     // through the injected transport so mocked tests exercise the same path.
     const controller = new AbortController();
+    const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal;
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
     let response: { status: number; ok: boolean; text: () => Promise<string> };
@@ -116,13 +118,15 @@ export class GeminiProvider implements AiProvider {
                 : {}),
             },
           }),
-          signal: controller.signal,
+          signal,
         },
       );
       // fetch resolves at headers. Keep the deadline active until the body is
       // consumed too; a stalled successful response must not hang generation.
       body = response.ok ? await response.text() : '';
+      signal.throwIfAborted();
     } catch (err) {
+      parent?.throwIfAborted();
       if (isAbortError(err)) throw new AiProviderTimeoutError(this.timeoutMs);
       // Network-layer failure (DNS, socket, TLS) — transient by definition.
       throw new AiProviderError('network', 'AI provider network failure.', { retryable: true });

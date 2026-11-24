@@ -171,7 +171,7 @@ export class BusinessAgentEngine {
           recursionLimit: budget.maxSteps + 2,
         };
       const builder = new StateGraph(graphState)
-        .addNode("decide", async (data) => {
+        .addNode("decide", async (data, options) => {
           await this.scope.resolve(
             actor,
             definition,
@@ -193,6 +193,7 @@ export class BusinessAgentEngine {
             resourceId: row.id,
             promptVersion: definition.promptVersion,
             maxRetries: 0,
+            signal: options?.signal,
             request: {
               task: "business-agent-decision",
               systemPrompt: BUSINESS_AGENT_PROMPT,
@@ -257,7 +258,7 @@ export class BusinessAgentEngine {
           });
           return { observations: [...data.observations, observation] };
         })
-        .addNode("answer", async (data) => {
+        .addNode("answer", async (data, options) => {
           await this.scope.resolve(
             actor,
             definition,
@@ -300,6 +301,7 @@ export class BusinessAgentEngine {
           const result = await transport({
             ...params,
             maxRetries: Math.min(params.maxRetries ?? 1, 1),
+            signal: options?.signal,
             request,
           });
           await recordModel(result);
@@ -328,12 +330,12 @@ export class BusinessAgentEngine {
             () => {
               void (async () =>
                 withTimeout(
-                  graph.invoke(
-                    (await saver.getTuple(config))
-                      ? null
-                      : { observations: [] },
-                    config,
-                  ),
+                  async (signal) => {
+                    const invocation = { ...config, signal };
+                    const checkpoint = await saver.getTuple(invocation);
+                    signal.throwIfAborted();
+                    return graph.invoke(checkpoint ? null : { observations: [] }, invocation);
+                  },
                   Math.max(
                     1,
                     Math.min(
@@ -341,6 +343,7 @@ export class BusinessAgentEngine {
                       new Date(row.deadlineAt).getTime() - Date.now(),
                     ),
                   ),
+                  params.signal,
                 ))().then(resolve, reject);
             },
           );

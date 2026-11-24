@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'crypto';
 import { Client } from 'langsmith';
@@ -28,6 +28,7 @@ export function safeAgentEvent(input: Record<string, unknown>): Record<string, u
 
 @Injectable()
 export class AgentTelemetry {
+  private readonly logger = new Logger(AgentTelemetry.name);
   private readonly client: Client | null;
   private readonly project: string;
   constructor(private readonly state: AgentStateStore, config: ConfigService) {
@@ -41,8 +42,7 @@ export class AgentTelemetry {
   async record(runId: string, event: AgentEvent, input: Record<string, unknown> = {}) {
     if (!events.includes(event)) throw Error('Unsupported Agent telemetry event.');
     const safe = safeAgentEvent(input), id = randomUUID(), now = Date.now();
-    await this.state.db.query('INSERT INTO agent_events(id,runId,eventType,metadataJson) VALUES(@0,@1,@2,@3)', [id, runId, event, JSON.stringify(safe)]);
-    if (!this.client) return;
+    if (!(await this.write(runId, id, event, safe)) || !this.client) return;
     let accepted = true, errorCode: string | null = null;
     try {
       const [root]: Array<{ createdAt: Date; starts: number; agentId: string; agentVersion: string }> = await this.state.db.query("SELECT createdAt,agentId,agentVersion,(SELECT COUNT(*) FROM agent_events WHERE runId=@0 AND eventType='started') starts FROM agent_runs WHERE id=@0", [runId]);
@@ -53,7 +53,17 @@ export class AgentTelemetry {
         start_time: isRoot ? new Date(root.createdAt).getTime() : now, ...(isRoot ? {} : { end_time: now }), extra: { metadata: { correlationId: rootId, ...safe } } });
       if (['succeeded', 'failed', 'cancelled'].includes(event)) await this.client.updateRun(rootId, { end_time: now, outputs: safe });
     } catch (error) { accepted = false; errorCode = error && typeof error === 'object' && 'status' in error && typeof error.status === 'number' ? `HTTP_${error.status}` : 'TELEMETRY_UNAVAILABLE'; }
-    await this.state.db.query('INSERT INTO agent_events(id,runId,eventType,metadataJson) VALUES(@0,@1,@2,@3)',
-      [randomUUID(), runId, 'telemetry_delivery', JSON.stringify({ eventId: id, accepted, errorCode })]);
+    await this.write(runId, randomUUID(), 'telemetry_delivery', { eventId: id, accepted, errorCode });
+  }
+
+  private async write(runId: string, id: string, event: AgentEvent | 'telemetry_delivery', data: Record<string, unknown>) {
+    try {
+      await this.state.db.query('INSERT INTO agent_events(id,runId,eventType,metadataJson) VALUES(@0,@1,@2,@3)',
+        [id, runId, event, JSON.stringify(data)]);
+      return true;
+    } catch {
+      this.logger.warn('AGENT_TELEMETRY_SQL_UNAVAILABLE');
+      return false;
+    }
   }
 }
