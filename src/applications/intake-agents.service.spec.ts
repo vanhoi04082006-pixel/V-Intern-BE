@@ -58,6 +58,19 @@ describe('CV Agent citation recovery', () => {
     await expect(agent.analyze('actor', 'application', 1, segments)).rejects.toThrow('AGENT_SCOPE_DENIED');
     expect(generate).toHaveBeenCalledTimes(1);
   });
+  it('repairs an invalid role match once without changing its facts or candidate roles', async () => {
+    const roles = [{ code: 'frontend', name: 'Frontend', requiredSkillsJson: '["React"]', description: 'Build web interfaces.' }];
+    const result = { roleCode: 'frontend', factIndexes: [0], confidence: 0.8, reason: 'React applications is direct evidence.' };
+    const { agent, generate } = setup([{ ...result, factIndexes: [1], confidence: 80 }, result]);
+    await expect(agent.match('actor', 'application', 4, valid, roles, 2)).resolves.toEqual(result);
+    expect(generate).toHaveBeenCalledTimes(2);
+    const [first, repair] = generate.mock.calls.map(([call]) => call.request);
+    expect(repair.input).toMatchObject({ facts: valid, roles: first.input.roles, processingAttempt: 2, matchRepairAttempt: 1 });
+    expect(first.outputSchema.properties.roleCode.enum).toEqual(['frontend', null]);
+    expect(first.outputSchema.properties.factIndexes.items).toMatchObject({ minimum: 0, maximum: 0 });
+    expect(first.outputSchema.properties.confidence).toMatchObject({ minimum: 0, maximum: 1 });
+    expect(repair.systemPrompt).toContain('0 đến 1');
+  });
   it('sends the same string and collection limits to Gemini that the server enforces, and repairs too-short evidence once', async () => {
     const short = { ...valid, facts: [{ skill: 'CSS3', ref: 'page:1', quote: 'CSS3' }] };
     const { agent, generate } = setup([short, valid]);

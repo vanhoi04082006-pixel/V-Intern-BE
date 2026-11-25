@@ -92,7 +92,7 @@ export class IntakeAgents {
     }
     throw Error("CV_EVIDENCE_INVALID");
   }
-  match(
+  async match(
     actor: string,
     id: string,
     revision: number,
@@ -100,39 +100,43 @@ export class IntakeAgents {
     roles: RecruitingRole[],
     processingAttempt = 0,
   ): Promise<RoleMatch> {
-    return this.invoke(
+    const contextRoles = roles.map((role) => ({
+      code: role.code,
+      name: role.name,
+      requiredSkills: JSON.parse(role.requiredSkillsJson),
+      description: role.description,
+    }));
+    const roleCodes = contextRoles.map((role) => role.code);
+    const lastFactIndex = Math.max(0, facts.facts.length - 1);
+    const system = `Sao chép nguyên code của một vai trò đang tuyển khi bằng chứng phù hợp. factIndexes chỉ chứa chỉ số nguyên từ 0 đến ${lastFactIndex} trong facts.facts và phải có ít nhất một chỉ số nếu chọn vai trò. confidence là số từ 0 đến 1. Nếu thiếu căn cứ, trả roleCode=null và factIndexes=[]. Nêu lý do ngắn gọn dựa trên bằng chứng. Không phân loại dựa trên tuổi/giới tính/tên/email.`;
+    const requestMatch = (matchRepairAttempt: number) => this.invoke(
       "cv-role-match",
       actor,
       id,
-      {
-        revision,
-        processingAttempt,
-        facts,
-        roles: roles.map((r) => ({
-          code: r.code,
-          name: r.name,
-          requiredSkills: JSON.parse(r.requiredSkillsJson),
-          description: r.description,
-        })),
-      },
-      "Chỉ chọn code trong roles đang tuyển. factIndexes là chỉ số các bằng chứng phù hợp (bắt đầu 0). Nếu chưa đủ căn cứ, roleCode=null. Không phân loại dựa trên tuổi/giới tính/tên/email.",
-      (v) =>
-        validateRoleMatch(
-          v,
-          roles.map((r) => r.code),
-          facts.facts.length,
-        ),
+      { revision, processingAttempt, matchRepairAttempt, facts, roles: contextRoles },
+      system + (matchRepairAttempt ? " Lần trước sai schema hoặc trỏ sai bằng chứng. Hãy rà lại code, chỉ số và khoảng điểm trước khi trả JSON." : ""),
+      (value) => validateRoleMatch(value, roleCodes, facts.facts.length),
       {
         type: "object",
         properties: {
-          roleCode: { type: ["string", "null"] },
-          factIndexes: { type: "array", items: { type: "integer" } },
-          confidence: { type: "number" },
-          reason: { type: "string" },
+          roleCode: { type: ["string", "null"], enum: [...roleCodes, null] },
+          factIndexes: { type: "array", maxItems: 40, items: { type: "integer", minimum: 0, maximum: lastFactIndex } },
+          confidence: { type: "number", minimum: 0, maximum: 1 },
+          reason: { type: "string", minLength: 1, maxLength: 1000 },
         },
         required: ["roleCode", "factIndexes", "confidence", "reason"],
+        additionalProperties: false,
       },
+      "cv-role-match-v2",
     );
+    try {
+      return await requestMatch(0);
+    } catch (error) {
+      const invalidOutput = error instanceof z.ZodError ||
+        (error instanceof Error && error.message === "CV_ROLE_MATCH_INVALID");
+      if (!invalidOutput) throw error;
+      return requestMatch(1);
+    }
   }
   coordinate(
     actor: string,
