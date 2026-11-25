@@ -45,6 +45,18 @@ describe('ShopAIKey per-agent routing', () => {
     expect(value()).toBeGreaterThan(72);
   });
 
+  it('allows extra gateway time for interview coordination without changing the fast model or CV analysis timeout', async () => {
+    const timeout = jest.spyOn(AbortSignal, 'timeout');
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({ choices: [{ finish_reason: 'stop', message: { content: '{}' } }] }));
+    const { router } = gateway();
+    await router.resolve('interview-coordinator', actor, request, false).generateStructured(request);
+    await router.resolve('cv-analyst', actor, request, false).generateStructured(request);
+    expect(timeout.mock.calls).toEqual([[30_000], [15_000]]);
+    expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).model))
+      .toEqual(['gpt-4.1-nano', 'gpt-4.1-nano']);
+  });
+
   it('blocks actors, routes, unsupported modality and budget before network I/O', async () => {
     const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected provider traffic'));
     const { router } = gateway({ SHOPAIKEY_ALLOWED_ACTORS: actor, SHOPAIKEY_ENABLED_ROUTES: 'cv-analyst,cv-quality-screening', SHOPAIKEY_BUDGET_MICROCREDITS: '5' });

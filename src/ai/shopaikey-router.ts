@@ -50,8 +50,9 @@ export class ShopAiKeyRouter {
     const primary = shopAiKeyProfiles[selected.primary];
     const fallback = allowFallback && selected.fallback ? shopAiKeyProfiles[selected.fallback] : null;
     if (Boolean(request.document) !== (primary.capability === 'pdf')) throw new AiProviderUnavailableError();
+    const minimumTimeoutMs = route === 'interview-coordinator' ? 30_000 : 0;
     return {
-      name: this.provider(primary).name,
+      name: this.provider(primary, minimumTimeoutMs).name,
       model: primary.model,
       generateStructured: async <T>(input: AiStructuredRequest<T>, signal?: AbortSignal) => {
         let cost = 0;
@@ -72,7 +73,7 @@ export class ShopAiKeyRouter {
           cost += reservation;
           signal?.throwIfAborted();
           try {
-            return await this.provider(profile).generateStructured(bounded, signal);
+            return await this.provider(profile, minimumTimeoutMs).generateStructured(bounded, signal);
           } finally {
             const receipt = usage.receipt;
             const billable = profile.capability === 'pdf' ? receipt?.billedOutputTokens : receipt?.outputTokens;
@@ -94,9 +95,10 @@ export class ShopAiKeyRouter {
     };
   }
 
-  private provider(profile: ShopAiKeyProfile): AiProvider {
+  private provider(profile: ShopAiKeyProfile, minimumTimeoutMs: number): AiProvider {
+    const timeoutMs = Math.max(profile.timeoutMs, minimumTimeoutMs);
     return profile.capability === 'pdf'
-      ? new GeminiProvider({ apiKey: this.key, model: profile.model, timeoutMs: profile.timeoutMs, shopAiKey: true })
-      : new ShopAiKeyProvider(this.key, profile.model, profile.timeoutMs, fetch, profile.capability === 'reasoning' ? 'low' : undefined);
+      ? new GeminiProvider({ apiKey: this.key, model: profile.model, timeoutMs, shopAiKey: true })
+      : new ShopAiKeyProvider(this.key, profile.model, timeoutMs, fetch, profile.capability === 'reasoning' ? 'low' : undefined);
   }
 }
