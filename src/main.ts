@@ -53,7 +53,9 @@ async function bootstrap(): Promise<void> {
     .build();
   SwaggerModule.setup('api/docs', app, SwaggerModule.createDocument(app, swaggerConfig));
 
-  await app.listen(config.port);
+  const bindHost = process.env.BIND_HOST?.trim();
+  if (bindHost) await app.listen(config.port, bindHost);
+  else await app.listen(config.port);
   new Logger('Bootstrap').log(`V-Intern API listening on :${config.port} (env=${config.env}) — Swagger at /api/docs`);
 }
 
