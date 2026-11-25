@@ -67,6 +67,19 @@ describe('ShopAIKey per-agent routing', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('reserves a PDF by its parsed page count rather than embedded font bytes', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      modelVersion: 'gemini-3-flash-preview',
+      candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{}' }] } }],
+      usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 50, totalTokenCount: 1050 },
+    }));
+    const { router, value } = gateway({ SHOPAIKEY_BUDGET_MICROCREDITS: '30000' });
+    const pdf = { ...request, document: { mimeType: 'application/pdf' as const, data: Buffer.alloc(32_100), pageCount: 1 } };
+    await router.resolve('cv-quality-screening', actor, pdf, false).generateStructured(pdf);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(value()).toBe(4166);
+  });
+
   it('sends PDF only over native Bearer, keeps the output bound and meters reasoning', async () => {
     const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       modelVersion: 'gemini-3-flash-preview', candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{}' }] } }],

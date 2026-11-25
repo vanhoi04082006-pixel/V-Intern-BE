@@ -39,7 +39,7 @@ export interface AiStructuredRequest<T> {
   systemPrompt: string;
   /** Structured user input (serialized to JSON by the provider adapter). */
   input: Record<string, unknown>;
-  document?: { mimeType: 'application/pdf'; data: Buffer };
+  document?: { mimeType: 'application/pdf'; data: Buffer; pageCount?: number };
   /** Short schema name used in error messages/logs (never the prompt). */
   schemaName: string;
   /** Optional provider-enforced JSON shape; domain validation remains authoritative. */

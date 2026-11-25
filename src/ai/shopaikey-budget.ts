@@ -9,7 +9,11 @@ export function estimateGatewayCharge(profile: ShopAiKeyProfile, input: number, 
 
 export function quoteGatewayRequest(profile: ShopAiKeyProfile, request: AiStructuredRequest<unknown>, output: number): number {
   const text = Buffer.byteLength(JSON.stringify([request.systemPrompt, request.input, request.outputSchema]), 'utf8');
-  return estimateGatewayCharge(profile, text + (request.document?.data.length ?? 0) + 512, output);
+  const pages = request.document?.pageCount;
+  // Gemini 3 bills PDF pages as visual input. Leave headroom above the provider's
+  // page token estimates and settle the reservation against actual usage.
+  const documentTokens = pages && Number.isSafeInteger(pages) && pages > 0 ? pages * 4096 : (request.document?.data.length ?? 0);
+  return estimateGatewayCharge(profile, text + documentTokens + 512, output);
 }
 
 // This durable counter is denominated in microcredits of estimated ShopAIKey cost.
