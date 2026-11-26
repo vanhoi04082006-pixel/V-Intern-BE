@@ -90,8 +90,9 @@ const deterministicProvider = {
               facts: [
                 {
                   skill: "React",
-                  ref: "page:1",
-                  quote: "React and TypeScript",
+                  evidenceIndex: (r.input.evidence as Array<{ text: string }>).findIndex(
+                    ({ text }) => text.includes("React and TypeScript"),
+                  ),
                 },
               ],
             }
@@ -115,6 +116,7 @@ const deterministicProvider = {
     };
   },
 };
+const generateFixture = deterministicProvider.generateStructured.bind(deterministicProvider);
 const email = () => `${randomUUID()}@vintern.test`;
 const submit = (mail: string) =>
   apps.apply(
@@ -882,14 +884,13 @@ describe("verified public CV applications on SQL Server", () => {
     const analyze = jest.spyOn(agents, "analyze");
     const match = jest.spyOn(agents, "match");
     const coordinate = jest.spyOn(agents, "coordinate");
-    const generate = deterministicProvider.generateStructured.bind(deterministicProvider);
     let unavailable = true;
     const transport = jest.spyOn(deterministicProvider, "generateStructured").mockImplementation(
       async <T>(input: AiStructuredRequest<T>) => {
         if (unavailable && input.task === "interview-coordination") {
           throw new AiProviderError("server", "Fixture 503", { status: 503, retryable: true });
         }
-        return generate(input);
+        return generateFixture(input);
       },
     );
     const createWorker = () => new ApplicationWorkflow(db, app.get(ConfigService), apps, agents, bookings);
