@@ -57,6 +57,21 @@ describe('ShopAIKey per-agent routing', () => {
       .toEqual(['gpt-4.1-nano', 'gpt-4.1-nano']);
   });
 
+  describe.each([
+    ['interview-conversation', 'gpt-4.1-mini'],
+    ['interview-evaluator', 'gpt-5-mini'],
+  ])('%s model pinning', (route, model) => {
+    it.each([503, 200])('does not switch models after an unsuccessful HTTP %i response', async (status) => {
+      const fetch = jest.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(Response.json({}, { status }))
+        .mockResolvedValueOnce(Response.json({ choices: [{ finish_reason: 'stop', message: { content: '{}' } }] }));
+      const { router } = gateway();
+
+      await expect(router.resolve(route, actor, request, true).generateStructured(request)).rejects.toThrow();
+      expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).model)).toEqual([model]);
+    });
+  });
+
   it('blocks actors, routes, unsupported modality and budget before network I/O', async () => {
     const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected provider traffic'));
     const { router } = gateway({ SHOPAIKEY_ALLOWED_ACTORS: actor, SHOPAIKEY_ENABLED_ROUTES: 'cv-analyst,cv-quality-screening', SHOPAIKEY_BUDGET_MICROCREDITS: '5' });

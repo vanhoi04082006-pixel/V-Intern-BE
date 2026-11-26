@@ -48,15 +48,7 @@ export class ShopAiKeyRouter {
     if (!isShopAiKeyRoute(route)) throw new AiProviderUnavailableError();
     const selected = this.routes[route];
     const primary = shopAiKeyProfiles[selected.primary];
-    let fallback = allowFallback && selected.fallback ? shopAiKeyProfiles[selected.fallback] : null;
-    // Universal fallback: if no configured fallback, switch to a compatible model on error.
-    if (!fallback && allowFallback) {
-      const fallbackName =
-        primary.capability === 'text'
-          ? (selected.primary === 'fast' ? 'interactive' : 'fast')
-          : (selected.primary === 'analysis' ? 'interactive' : null);
-      if (fallbackName) fallback = shopAiKeyProfiles[fallbackName as keyof typeof shopAiKeyProfiles];
-    }
+    const fallback = allowFallback && selected.fallback ? shopAiKeyProfiles[selected.fallback] : null;
     if (Boolean(request.document) !== (primary.capability === 'pdf')) throw new AiProviderUnavailableError();
     const minimumTimeoutMs = route === 'interview-coordinator' ? 30_000 : 0;
     return {

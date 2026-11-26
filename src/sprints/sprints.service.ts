@@ -575,20 +575,31 @@ export class SprintsService {
       return a.createdAt.getTime() - b.createdAt.getTime();
     });
     const start = (q.page - 1) * q.pageSize;
-    const assigneeIds = [...new Set(tasks.map((t) => t.assigneeId).filter((v): v is string => Boolean(v)))];
-    const people: Array<{ id: string; displayName: string | null; email: string }> = assigneeIds.length
+    const columnPages = BOARD_ORDER.filter((status) => !q.status || status === q.status).map((status) => {
+      const inColumn = tasks.filter((t) => t.status === status);
+      return { status, count: inColumn.length, tasks: inColumn.slice(start, start + q.pageSize) };
+    });
+    const assigneeIds = new Set<string>();
+    for (const column of columnPages) {
+      for (const task of column.tasks) {
+        if (task.assigneeId) assigneeIds.add(task.assigneeId.toLowerCase());
+      }
+    }
+    const ids = [...assigneeIds];
+    const people: Array<{ id: string; displayName: string | null; email: string }> = ids.length
       ? await this.dataSource.query(
-          `SELECT id, displayName, email FROM users WHERE id IN (${assigneeIds.map((_, i) => `@${i}`).join(',')})`,
-          assigneeIds,
+          `SELECT id, displayName, email FROM users WHERE id IN (${ids.map((_, i) => `@${i}`).join(',')})`,
+          ids,
         )
       : [];
     const namesById = new Map(people.map((p) => [String(p.id).toLowerCase(), p.displayName?.trim() || p.email]));
-    const columns: SprintBoardColumn[] = BOARD_ORDER.filter((status) => !q.status || status === q.status).map(
-      (status) => {
-        const inColumn = tasks.filter((t) => t.status === status);
-        return { status, count: inColumn.length, tasks: inColumn.slice(start, start + q.pageSize).map((t) => toBoardTask(t, t.assigneeId ? namesById.get(t.assigneeId.toLowerCase()) : undefined)) };
-      },
-    );
+    const columns: SprintBoardColumn[] = columnPages.map((column) => ({
+      ...column,
+      tasks: column.tasks.map((task) => {
+        const name = task.assigneeId ? namesById.get(task.assigneeId.toLowerCase()) : undefined;
+        return toBoardTask(task, name);
+      }),
+    }));
     const now = Date.now();
     return {
       sprint: {

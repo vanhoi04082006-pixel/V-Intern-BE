@@ -403,6 +403,24 @@ describe('sprints.service — board + completion (spec 22/30)', () => {
     expect(board.sprint.projectId).toBe(projectId.toLowerCase());
     expect(board.sprint.id).toBe(detail.id);
   });
+
+  it('looks up only assignees on the requested column page even for a large sprint', async () => {
+    const h = buildHarness({ sprint: sprintRow({ status: 'active' }) });
+    const tasks = Array.from({ length: 2101 }, (_, i) => ({
+      id: `t${i}`, status: 'todo', priority: 'high', assigneeId: `user-${i}`, createdAt: new Date(i),
+    }));
+    h.taskRepo.createQueryBuilder.mockImplementation(() => {
+      const qb: Record<string, AnyMock> = { where: jest.fn(() => qb), getMany: jest.fn(async () => tasks) };
+      return qb;
+    });
+    h.dataSource.query.mockImplementationOnce(async () =>
+      [{ id: 'USER-1', displayName: 'Người nhận' }] as never[]);
+
+    const board = await h.service.board('sprint-1', { page: 2, pageSize: 1 });
+
+    expect(h.dataSource.query).toHaveBeenCalledWith(expect.stringContaining('FROM users'), ['user-1']);
+    expect(board.columns[0]).toMatchObject({ count: 2101, tasks: [{ id: 't1', assigneeName: 'Người nhận' }] });
+  });
   it('board groups REAL tasks by actual status with true counts (no fake columns)', async () => {
     const h = buildHarness({ sprint: sprintRow({ status: 'active' }) });
     h.taskRepo.createQueryBuilder.mockImplementation(() => {
