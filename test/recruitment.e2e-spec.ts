@@ -588,7 +588,7 @@ describe('Phase 4 recruitment + AI interview e2e (spec 64-69)', () => {
     const runRows = await query("SELECT provider, model, status FROM ai_runs WHERE resourceType = 'interview_session' AND resourceId = ? AND feature='recruitment-evaluation'", [activeSessionId]);
     expect(runRows).toHaveLength(1);
     expect(runRows[0].status).toBe('succeeded');
-    const questionRuns = await query("SELECT COUNT(*) n FROM ai_runs WHERE resourceId=? AND promptVersion='interview-chat-v2'", [activeSessionId]);
+    const questionRuns = await query("SELECT COUNT(*) n FROM ai_runs WHERE resourceId=? AND promptVersion='interview-chat-v3'", [activeSessionId]);
     expect(Number(questionRuns[0].n)).toBe(10);
     const uid = (await query('SELECT id FROM users WHERE email = ?', [EMAILS.i1]))[0].id as string;
     const notif = await query("SELECT COUNT(*) AS n FROM notifications WHERE userId = ? AND type = 'recruitment'", [uid]);
