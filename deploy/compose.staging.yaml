@@ -1,0 +1,167 @@
+name: vintern-local-staging
+
+x-service: &service
+  init: true
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 5m
+      max-file: "3"
+
+x-api-config: &api-config
+  image: ${VINTERN_API_IMAGE:-vintern-api:local-staging}
+  env_file: ${VINTERN_STAGING_RUNTIME:?Set a dedicated staging runtime directory}/api.env
+  environment:
+    NODE_ENV: production
+    PORT: "8080"
+    DB_HOST: sql
+    DB_PORT: "1433"
+    DB_NAME: VIntern_LocalStaging
+    DB_ENCRYPT: "true"
+    DB_TRUST_SERVER_CERTIFICATE: "false"
+    NODE_EXTRA_CA_CERTS: /run/tls/ca.pem
+    TRUST_PROXY_HOPS: "1"
+  volumes:
+    - ${VINTERN_STAGING_RUNTIME}/certs/ca.pem:/run/tls/ca.pem:ro
+    - candidate-cv:/app/.runtime/cv
+  networks: [data]
+
+services:
+  sql:
+    <<: *service
+    image: ${VINTERN_SQL_IMAGE:-mcr.microsoft.com/mssql/server:2019-latest}
+    env_file: ${VINTERN_STAGING_RUNTIME}/sql.env
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_MEMORY_LIMIT_MB: "1536"
+    volumes:
+      - sql-data:/var/opt/mssql
+      - ./staging/mssql.conf:/var/opt/mssql/mssql.conf:ro
+      - ./staging/rehearse-restore.sh:/staging/rehearse-restore.sh:ro
+      - ${VINTERN_STAGING_RUNTIME}/certs/sql.pem:/run/tls/sql.pem:ro
+      - ${VINTERN_STAGING_RUNTIME}/certs/sql.key:/run/tls/sql.key:ro
+    networks: [data]
+    cpus: 2
+    mem_limit: 2304m
+    pids_limit: 512
+    healthcheck:
+      test: ["CMD-SHELL", "tool=/opt/mssql-tools18/bin/sqlcmd; test -x \"$$tool\" || tool=/opt/mssql-tools/bin/sqlcmd; SQLCMDPASSWORD=\"$$MSSQL_SA_PASSWORD\" \"$$tool\" -S localhost -U sa -C -b -l 3 -Q 'SET NOCOUNT ON; SELECT 1' >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      start_period: 45s
+      retries: 20
+
+  sql-init:
+    image: ${VINTERN_SQL_IMAGE:-mcr.microsoft.com/mssql/server:2019-latest}
+    env_file: ${VINTERN_STAGING_RUNTIME}/sql-init.env
+    entrypoint: ["/bin/bash", "/staging/sql-init.sh"]
+    volumes:
+      - ./staging/sql-init.sh:/staging/sql-init.sh:ro
+    networks: [data]
+    depends_on:
+      sql:
+        condition: service_healthy
+    mem_limit: 256m
+    pids_limit: 96
+
+  migrate:
+    <<: *api-config
+    command: ["node", "node_modules/typeorm/cli.js", "migration:run", "-d", "dist/database/data-source.js"]
+    depends_on:
+      sql-init:
+        condition: service_completed_successfully
+    mem_limit: 384m
+    pids_limit: 96
+
+  bootstrap:
+    <<: *api-config
+    profiles: [tools]
+    env_file:
+      - ${VINTERN_STAGING_RUNTIME}/api.env
+      - ${VINTERN_STAGING_RUNTIME}/bootstrap.env
+    command: ["node", "dist/scripts/bootstrap-admin.js"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    mem_limit: 384m
+    pids_limit: 96
+
+  api:
+    <<: [*api-config, *service]
+    networks: [front, data]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      mail:
+        condition: service_started
+    cpus: 1.5
+    mem_limit: 640m
+    pids_limit: 192
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/v1/health').then(r=>{process.exitCode=r.ok?0:1}).catch(()=>{process.exitCode=1})"]
+      interval: 10s
+      timeout: 4s
+      start_period: 25s
+      retries: 5
+
+  web:
+    <<: *service
+    image: ${VINTERN_WEB_IMAGE:-vintern-web:local-staging}
+    networks: [front]
+    cpus: 1
+    mem_limit: 512m
+    pids_limit: 128
+
+  mail:
+    <<: *service
+    image: ${VINTERN_MAIL_IMAGE:-axllent/mailpit:v1.27.8}
+    user: "10001:0"
+    environment:
+      MP_SMTP_TLS_CERT: /run/tls/mail.pem
+      MP_SMTP_TLS_KEY: /run/tls/mail.key
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+      MP_MAX_MESSAGES: "150"
+      MP_DATABASE: /tmp/mailpit.db
+    volumes:
+      - ${VINTERN_STAGING_RUNTIME}/certs/mail.pem:/run/tls/mail.pem:ro
+      - ${VINTERN_STAGING_RUNTIME}/certs/mail.key:/run/tls/mail.key:ro
+    ports:
+      - "127.0.0.1:${VINTERN_STAGING_MAIL_PORT:-18025}:8025"
+    tmpfs:
+      - /tmp:size=32m
+    networks: [data, front]
+    mem_limit: 96m
+    pids_limit: 64
+
+  proxy:
+    <<: *service
+    image: ${VINTERN_PROXY_IMAGE:-nginx:1.30-alpine-slim}
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    volumes:
+      - ./staging/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${VINTERN_STAGING_RUNTIME}/certs/web.pem:/run/tls/web.pem:ro
+      - ${VINTERN_STAGING_RUNTIME}/certs/web.key:/run/tls/web.key:ro
+    ports:
+      - "127.0.0.1:${VINTERN_STAGING_HTTPS_PORT:-8443}:443"
+    networks: [front]
+    mem_limit: 96m
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "nginx", "-t", "-q"]
+      interval: 15s
+      timeout: 3s
+      retries: 4
+
+networks:
+  front:
+  data:
+    internal: true
+volumes:
+  sql-data:
+  candidate-cv:

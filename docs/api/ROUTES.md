@@ -217,7 +217,7 @@
 
 | Method | Route | Thao tác | Body |
 |---|---|---|---|
-| POST | `/api/v1/auth/login` | Login → access token + HttpOnly refresh cookie | [LoginDto](SCHEMAS.md#logindto) |
+| POST | `/api/v1/auth/login` | Login gửi `application/json` → access token + HttpOnly refresh cookie | [LoginDto](SCHEMAS.md#logindto) |
 | POST | `/api/v1/auth/refresh` | Rotate refresh token (family reuse detection) | — |
 | POST | `/api/v1/auth/logout` | Revoke refresh token + clear cookie (204) | — |
 | GET | `/api/v1/auth/me` | Fresh principal from DB (roles + permissions) | — |

@@ -49,6 +49,10 @@ const MAX_TEXT = 4000;
 const MAX_ROLE = 64;
 const PRIORITIES = ['low', 'medium', 'high', 'critical'] as const;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/* Ký tự thuộc hệ chữ không dùng trong tiếng Việt — dấu hiệu model lạc ngôn ngữ. */
+const FOREIGN_SCRIPT_RE = /[\u0400-\u04FF\u0590-\u05FF\u0600-\u06FF\u0900-\u097F\u0E00-\u0E7F\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]/;
+/* Tên sprint giữ chỗ model hay trả về thay vì tiêu đề mô tả thật. */
+const PLACEHOLDER_SPRINT_NAME_RE = /^(?:tên\s*sprint|ten\s*sprint|sprint\s*name|name)\s*\d*$/i;
 
 function fail(message: string): never {
   throw new AiInvalidResponseError(message);
@@ -70,6 +74,7 @@ function boundedString(value: unknown, field: string, max: number, required: boo
   const trimmed = (value as string).trim();
   if (required && trimmed.length === 0) fail(`${field} must not be empty`);
   if (trimmed.length > max) fail(`${field} exceeds ${max} characters`);
+  if (FOREIGN_SCRIPT_RE.test(trimmed)) fail(`${field} must be written in Vietnamese (foreign script detected)`);
   return trimmed.length === 0 ? null : trimmed;
 }
 
@@ -195,21 +200,34 @@ function plannedSprint(raw: unknown, index: number): PlannedSprint {
   if (tasksRaw.length > MAX_TASKS_PER_SPRINT) {
     fail(`sprints[${index}] has too many tasks (max ${MAX_TASKS_PER_SPRINT})`);
   }
+  const tasks = tasksRaw.map((t, i) => plannedTask(t, i));
+  const goal = boundedString(v.goal, `sprints[${index}].goal`, 512, false);
   return {
     code: boundedString(v.code, `sprints[${index}].code`, 64, false),
-    name: boundedString(v.name, `sprints[${index}].name`, MAX_NAME, true) as string,
-    goal: boundedString(v.goal, `sprints[${index}].goal`, 512, false),
+    name: descriptiveSprintName(boundedString(v.name, `sprints[${index}].name`, MAX_NAME, true) as string, index, goal, tasks[0]?.title),
+    goal,
     startDate,
     endDate,
-    tasks: tasksRaw.map((t, i) => plannedTask(t, i)),
+    tasks,
   };
 }
 
-export function validateSprintPlan(raw: unknown): SprintPlan {
+/**
+ * Model đôi khi trả tên sprint giữ chỗ ("Tên Sprint 2") thay vì tiêu đề mô tả.
+ * Chuẩn hoá lại từ mục tiêu/đầu việc thay vì để dữ liệu rác lọt vào bản nháp.
+ */
+function descriptiveSprintName(name: string, index: number, goal: string | null, firstTaskTitle?: string): string {
+  if (!PLACEHOLDER_SPRINT_NAME_RE.test(name)) return name;
+  const basis = goal?.split(/[.;:]/)[0]?.trim() || firstTaskTitle?.trim();
+  return (basis ? `Sprint ${index + 1} · ${basis}` : `Sprint ${index + 1}`).slice(0, MAX_NAME);
+}
+
+export function validateSprintPlan(raw: unknown, expectedSprintCount?: number): SprintPlan {
   const v = record(raw, 'plan');
   if (!Array.isArray(v.sprints)) fail('plan.sprints must be an array');
   if (v.sprints.length === 0) fail('plan must contain at least one sprint');
   if (v.sprints.length > MAX_SPRINTS) fail(`plan has too many sprints (max ${MAX_SPRINTS})`);
+  if (expectedSprintCount !== undefined && v.sprints.length !== expectedSprintCount) fail('SPRINT_PLAN_COUNT_MISMATCH');
   const plan: SprintPlan = { sprints: v.sprints.map((s, i) => plannedSprint(s, i)) };
   if (v.milestones !== undefined) {
     if (!Array.isArray(v.milestones) || v.milestones.length > 20) fail('milestones must be an array of at most 20');

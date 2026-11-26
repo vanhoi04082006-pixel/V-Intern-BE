@@ -33,7 +33,7 @@ export class AgentRuntimeService implements OnModuleInit, OnModuleDestroy {
     if (!parsed.success) throw new AgentRuntimeError('AGENT_INPUT_INVALID');
     await this.tools.authorize(actor, parsed.data.roleCode);
     const row = await this.state.create({ actorId: actor, requestId: raw.requestId, agentId: knowledgeAssistant.id, agentVersion: knowledgeAssistant.version,
-      promptVersion: knowledgeAssistant.promptVersion, policyVersion: knowledgeAssistant.policyVersion, input: parsed.data });
+      promptVersion: knowledgeAssistant.promptVersion, policyVersion: this.ai.routingPolicy('knowledge-assistant', actor) ?? knowledgeAssistant.policyVersion, input: parsed.data });
     return this.view(row);
   }
   private async knowledgeRun(actor: string, id: string) {
@@ -56,7 +56,8 @@ export class AgentRuntimeService implements OnModuleInit, OnModuleDestroy {
   async execute(actor: string, id: string, resume = false) {
     const row = await this.state.get(actor, id), input = agentInputSchema.parse(JSON.parse(row.inputJson) as unknown);
     await this.tools.authorize(actor, input.roleCode);
-    if (row.agentId !== knowledgeAssistant.id || row.agentVersion !== knowledgeAssistant.version || row.promptVersion !== knowledgeAssistant.promptVersion || row.policyVersion !== knowledgeAssistant.policyVersion) throw new AgentRuntimeError('AGENT_VERSION_UNAVAILABLE');
+    const policy = this.ai.routingPolicy('knowledge-assistant', actor) ?? knowledgeAssistant.policyVersion;
+    if (row.agentId !== knowledgeAssistant.id || row.agentVersion !== knowledgeAssistant.version || row.promptVersion !== knowledgeAssistant.promptVersion || row.policyVersion !== policy) throw new AgentRuntimeError('AGENT_VERSION_UNAVAILABLE');
     const lease = await this.state.claim(id, 60000, resume); this.active.add(id);
     const heartbeat = setInterval(() => { void this.state.heartbeat(lease, 60000).catch(() => undefined); }, 10000); heartbeat.unref();
     const began = Date.now();
@@ -64,17 +65,28 @@ export class AgentRuntimeService implements OnModuleInit, OnModuleDestroy {
       await this.telemetry.record(id, 'started', { promptVersion: row.promptVersion, policyVersion: row.policyVersion, status: 'running' });
       const saver = new SqlAgentCheckpointer(this.state, lease), config = { configurable: { thread_id: id }, recursionLimit: budget.maxSteps + 2 };
       const builder = new StateGraph(graphState)
-        .addNode('decide', async data => {
+        .addNode('decide', async (data, options) => {
           await this.tools.authorize(actor, input.roleCode);
           const modelInput = { question: data.question, observations: data.observations };
-          // UTF-8 bytes upper-bound ordinary tokenizer input; reserve every possible provider retry before spending.
-          const reservation = (Buffer.byteLength(KNOWLEDGE_ASSISTANT_PROMPT + JSON.stringify(modelInput), 'utf8') + budget.maxOutputTokens) * (budget.maxRetries + 1);
-          await this.state.consume(lease, budget, reservation);
-          const result = await this.ai.generateStructuredWithRun({ feature: 'agent.knowledge-assistant', userId: actor, resourceType: 'agent_run', resourceId: id,
-            promptVersion: row.promptVersion, maxRetries: budget.maxRetries, request: { task: 'knowledge-agent-decision', systemPrompt: KNOWLEDGE_ASSISTANT_PROMPT,
-              input: modelInput, schemaName: 'AgentDecision', outputSchema: agentDecisionJsonSchema, validate: validateAgentDecision, modelOptions: { temperature: 0.1, maxOutputTokens: budget.maxOutputTokens } } });
+          const decide = async (systemPrompt: string, promptVersion: string, maxRetries: number) => {
+            options?.signal?.throwIfAborted();
+            // Each attempt gets its own durable step and token reservation.
+            const reservation = (Buffer.byteLength(systemPrompt + JSON.stringify(modelInput), 'utf8') + budget.maxOutputTokens) * (maxRetries + 1);
+            await this.state.consume(lease, budget, reservation);
+            return this.ai.generateStructuredWithRun({ feature: 'agent.knowledge-assistant', userId: actor, resourceType: 'agent_run', resourceId: id,
+              promptVersion, maxRetries, signal: options?.signal, request: { task: 'knowledge-agent-decision', systemPrompt,
+                input: modelInput, schemaName: 'AgentDecision', outputSchema: agentDecisionJsonSchema, validate: validateAgentDecision, modelOptions: { temperature: 0.1, maxOutputTokens: budget.maxOutputTokens } } });
+          };
+          let result;
+          try {
+            result = await decide(KNOWLEDGE_ASSISTANT_PROMPT, row.promptVersion, budget.maxRetries);
+          } catch (error) {
+            if (!(error instanceof AgentRuntimeError) || error.code !== 'AGENT_DECISION_INVALID') throw error;
+            const repair = 'The last response violated the decision shape. Include all six fields and no extras. Example for a career catalog read: {"action":"tool","toolName":"career_role","query":"","answer":"","citationIds":[],"insufficientEvidence":false}. For a final answer set toolName to "none" and query to "". Follow the existing scope and citation requirements.';
+            result = await decide(KNOWLEDGE_ASSISTANT_PROMPT + '\n' + repair, row.promptVersion + '-repair1', 0);
+          }
           await this.state.recordUsage(lease, result.result.inputTokens, result.result.outputTokens);
-          await this.telemetry.record(id, 'model', { model: result.result.model, inputTokens: result.result.inputTokens, outputTokens: result.result.outputTokens, latencyMs: result.result.latencyMs });
+          await this.telemetry.record(id, 'model', { model: result.result.model, requestedModel: result.result.requestedModel, provider: result.result.provider, fallbackUsed: result.result.fallbackUsed, estimatedMicrocredits: result.result.estimatedMicrocredits, inputTokens: result.result.inputTokens, outputTokens: result.result.outputTokens, latencyMs: result.result.latencyMs });
           return { decision: validateAgentDecision(result.data) };
         })
         .addNode('read', async data => {
@@ -90,10 +102,12 @@ export class AgentRuntimeService implements OnModuleInit, OnModuleDestroy {
       const graph = builder.compile({ checkpointer: saver });
       const output = await new Promise<typeof graphState.State>((resolve, reject) => {
         AsyncLocalStorageProviderSingleton.getInstance().run({ tracingEnabled: false }, () => {
-          void (async () => {
-            const checkpoint = await saver.getTuple(config);
-            return withTimeout(graph.invoke(checkpoint ? null : { question: input.question, observations: [] }, config), Math.max(1, Math.min(budget.maxDurationMs, new Date(row.deadlineAt).getTime() - Date.now())));
-          })().then(resolve, reject);
+          void withTimeout(async (signal) => {
+            const invocation = { ...config, signal };
+            const checkpoint = await saver.getTuple(invocation);
+            signal.throwIfAborted();
+            return graph.invoke(checkpoint ? null : { question: input.question, observations: [] }, invocation);
+          }, Math.max(1, Math.min(budget.maxDurationMs, new Date(row.deadlineAt).getTime() - Date.now()))).then(resolve, reject);
         });
       });
       await this.state.complete(lease, output.answer);

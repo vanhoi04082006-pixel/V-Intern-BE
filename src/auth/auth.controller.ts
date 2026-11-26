@@ -2,14 +2,16 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Post,
   Req,
   Res,
   UnauthorizedException,
+  UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { CookieOptions, Request, Response } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -45,12 +47,17 @@ export class AuthController {
   @Throttle({ default: { limit: Number(process.env.THROTTLE_AUTH_PER_MIN ?? 10), ttl: 60_000 } })
   @Post('login')
   @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiConsumes('application/json')
   @ApiOperation({ summary: 'Login → access token + HttpOnly refresh cookie' })
   async login(
     @Body() dto: LoginDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    if (!req.is('application/json')) {
+      throw new UnsupportedMediaTypeException('Login requests must use application/json.');
+    }
     const result = await this.authService.login(dto, clientIp(req), userAgent(req));
     res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, this.cookieOptions());
     return { accessToken: result.accessToken, user: result.user };
@@ -60,6 +67,7 @@ export class AuthController {
   @Throttle({ default: { limit: Number(process.env.THROTTLE_AUTH_PER_MIN ?? 10), ttl: 60_000 } })
   @Post('refresh')
   @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Rotate refresh token (family reuse detection)' })
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const raw = req.cookies?.[REFRESH_COOKIE_NAME];

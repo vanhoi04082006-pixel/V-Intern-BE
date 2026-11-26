@@ -1,6 +1,7 @@
 import { Module, Provider } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { TypeOrmModule } from '@nestjs/typeorm';
+import { getDataSourceToken, TypeOrmModule } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
 import { AiRun } from './entities/ai-run.entity';
 import { AiService } from './ai.service';
 import { AiProvider, AI_PROVIDER_TOKEN } from './ai-provider.interface';
@@ -12,6 +13,7 @@ import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { AgentPersistenceModule } from '../agents/persistence.module';
 import { BusinessAgentEngine } from '../agents/runtime/business-agent-engine';
 import { BusinessAgentScope } from '../agents/runtime/business-agent-scope.service';
+import { ShopAiKeyRouter } from './shopaikey-router';
 
 /**
  * AI CORE module (Phase 4, spec 21/23/25).
@@ -26,9 +28,10 @@ import { BusinessAgentScope } from '../agents/runtime/business-agent-scope.servi
  * Tests override the AI_PROVIDER_TOKEN with a deterministic TestAIProvider
  * (spec 24/25/60); nothing here ever falls back to it at runtime.
  */
-function resolveProvider(cs: ConfigService): AiProvider | null {
+function resolveProvider(cs: ConfigService, db: DataSource): AiProvider | ShopAiKeyRouter | null {
   const code = (cs.get<string>('AI_PROVIDER') ?? '').trim().toLowerCase();
   if (!code) return null;
+  if (code === 'shopaikey') return new ShopAiKeyRouter(cs, db);
   if (code === 'gemini') {
     const apiKey = cs.get<string>('AI_API_KEY') ?? '';
     const model = cs.get<string>('AI_MODEL') ?? '';
@@ -45,13 +48,13 @@ function resolveProvider(cs: ConfigService): AiProvider | null {
     });
   }
   throw new Error(
-    `CONFIG ERROR: unsupported AI_PROVIDER '${code}'. Supported: gemini (or unset = disabled).`,
+    'CONFIG ERROR: AI_PROVIDER must be gemini, shopaikey or unset.',
   );
 }
 
 const AiProviderTokenProvider: Provider = {
   provide: AI_PROVIDER_TOKEN,
-  inject: [ConfigService],
+  inject: [ConfigService, getDataSourceToken()],
   useFactory: resolveProvider,
 };
 

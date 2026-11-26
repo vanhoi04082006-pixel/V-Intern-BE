@@ -91,8 +91,13 @@ it('lets a student read only the public package pinned to their active or comple
   await request(app.getHttpServer()).get(route).auth(student, { type: 'bearer' }).expect(404);
   const assignment = await db.getRepository(Assignment).save({ internId: studentId, projectId: run.projectId, sessionId: run.sessionId, status: 'active', assignedAt: new Date() });
   const read = await request(app.getHttpServer()).get(route).auth(student, { type: 'bearer' }).expect(200);
-  expect(read.body).toMatchObject({ templateCode: 'MINI-CART-V1', templateVersion: 1, learningPackage: { schemaVersion: 1 } });
-  expect(JSON.stringify(read.body)).not.toMatch(/solutionFiles|hiddenTestFiles|rubric|validAnswers/);
+  expect(read.body).toMatchObject({
+    templateCode: 'MINI-CART-V1',
+    templateVersion: 1,
+    learningPackage: { schemaVersion: 1 },
+    definition: { code: 'MINI-CART-V1', rubricVersion: 'task-review-v1' },
+  });
+  expect(JSON.stringify(read.body)).not.toMatch(/"(?:assessment|solutionFiles|hiddenTestFiles|rubric|taskSuites|validAnswers)":/);
   await db.getRepository(Assignment).update(assignment.id, { status: 'completed', completedAt: new Date() });
   await request(app.getHttpServer()).get(route).auth(student, { type: 'bearer' }).expect(200);
   await db.getRepository(Assignment).update(assignment.id, { status: 'cancelled' });

@@ -16,6 +16,7 @@ import {
 } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import type { CvSegment } from "./application-policy";
+import { cvProcessEnvironment } from "./cv-process-environment";
 const MIME = {
   pdf: "application/pdf",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -47,6 +48,20 @@ export class CvStorage {
         code: "CV_FILE_INVALID",
         message: "Chỉ nhận PDF hoặc DOCX đúng định dạng, tối đa 5 MB.",
       });
+    const segments = await this.parse(bytes, format, (value): value is CvSegment[] =>
+      Array.isArray(value) && value.every((segment) => segment && typeof segment.ref === "string" && typeof segment.text === "string"),
+    );
+    return { format, segments };
+  }
+
+  countPdfPages(bytes: Buffer): Promise<number> {
+    return this.parse(bytes, "pdf", (value): value is number =>
+      typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= 100,
+      true,
+    );
+  }
+
+  private async parse<T>(bytes: Buffer, format: "pdf" | "docx", valid: (value: unknown) => value is T, countPages = false): Promise<T> {
     if (this.activeParsers >= 2)
       throw new ServiceUnavailableException({
         code: "CV_EXTRACTOR_BUSY",
@@ -54,7 +69,7 @@ export class CvStorage {
       });
     this.activeParsers++;
     try {
-      const segments = await new Promise<CvSegment[]>(
+      return await new Promise<T>(
         (resolveResult, reject) => {
           const process = spawn(
             global.process.execPath,
@@ -62,7 +77,11 @@ export class CvStorage {
               "--max-old-space-size=128",
               join(global.process.cwd(), "scripts", "extract-cv.cjs"),
             ],
-            { stdio: ["pipe", "pipe", "pipe"], windowsHide: true },
+            {
+              env: cvProcessEnvironment(global.process.env),
+              stdio: ["pipe", "pipe", "pipe"],
+              windowsHide: true,
+            },
           );
           let result = "",
             settled = false;
@@ -84,8 +103,9 @@ export class CvStorage {
           process.on("error", fail);
           process.stdin.on("error", fail);
           process.stderr.on("data", () => undefined);
-          process.stdout.on("data", (bytes) => {
-            result += bytes.toString();
+          process.stdout.setEncoding("utf8");
+          process.stdout.on("data", (chunk: string) => {
+            result += chunk;
             if (Buffer.byteLength(result) > 512000) fail();
           });
           process.on("close", (code) => {
@@ -93,16 +113,7 @@ export class CvStorage {
             if (code !== 0) return fail();
             try {
               const parsed: unknown = JSON.parse(result);
-              if (
-                !Array.isArray(parsed) ||
-                parsed.some(
-                  (s) =>
-                    !s ||
-                    typeof s.ref !== "string" ||
-                    typeof s.text !== "string",
-                )
-              )
-                return fail();
+              if (!valid(parsed)) return fail();
               settled = true;
               clearTimeout(timer);
               resolveResult(parsed);
@@ -111,11 +122,10 @@ export class CvStorage {
             }
           });
           process.stdin.end(
-            JSON.stringify({ format, bytes: bytes.toString("base64") }),
+            JSON.stringify({ format, countPages, bytes: bytes.toString("base64") }),
           );
         },
       );
-      return { format, segments };
     } finally {
       this.activeParsers--;
     }

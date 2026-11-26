@@ -28,10 +28,10 @@ export function validateSlot(slot: SlotInput, now = new Date()) {
     slot.capacity < 1 ||
     slot.capacity > 100 ||
     !Number.isInteger(slot.minimumPreparationMinutes) ||
-    slot.minimumPreparationMinutes < 30 ||
+    slot.minimumPreparationMinutes < 2 ||
     slot.minimumPreparationMinutes > 10080 ||
     !Number.isInteger(slot.credentialsLeadMinutes) ||
-    slot.credentialsLeadMinutes < 5 ||
+    slot.credentialsLeadMinutes < 1 ||
     slot.credentialsLeadMinutes > slot.minimumPreparationMinutes ||
     start.getTime() - now.getTime() < slot.minimumPreparationMinutes * 60000
   )
@@ -65,10 +65,6 @@ const factsSchema = z
   })
   .strict();
 export type CvFacts = z.infer<typeof factsSchema>;
-// Use the server's actual limits in structured generation too. Otherwise short
-// labels such as "CSS3" can pass the provider schema and fail only after generation.
-export const cvFactsOutputSchema = z.toJSONSchema(factsSchema);
-delete cvFactsOutputSchema.$schema;
 export function validateCvFacts(raw: unknown, segments: CvSegment[]): CvFacts {
   const parsed = factsSchema.parse(raw);
   for (const fact of parsed.facts)
@@ -77,6 +73,33 @@ export function validateCvFacts(raw: unknown, segments: CvSegment[]): CvFacts {
     )
       throw Error("CV_EVIDENCE_INVALID");
   return parsed;
+}
+
+const cvFactSelection = factsSchema.extend({
+  facts: z.array(z.object({ skill: z.string().min(1).max(120), evidenceIndex: z.number().int().min(0) }).strict()).max(40),
+});
+
+export const cvFactSelectionSchema = z.toJSONSchema(cvFactSelection);
+delete cvFactSelectionSchema.$schema;
+
+export function cvEvidenceLines(segments: CvSegment[]): CvSegment[] {
+  return segments.flatMap(({ ref, text }) => (text.match(/[^\r\n]{1,240}/gu) ?? [])
+    .map(line => line.trim())
+    .filter(line => line.length >= 5)
+    .map(line => ({ ref, text: line })));
+}
+
+export function resolveCvFactSelection(raw: unknown, evidence: CvSegment[]): CvFacts {
+  const { confidence, missing, facts } = cvFactSelection.parse(raw);
+  return {
+    confidence,
+    missing,
+    facts: facts.map(({ skill, evidenceIndex }) => {
+      const source = evidence[evidenceIndex];
+      if (!source) throw Error("CV_EVIDENCE_INVALID");
+      return { skill, ref: source.ref, quote: source.text };
+    }),
+  };
 }
 const roleMatch = z
   .object({

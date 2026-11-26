@@ -42,6 +42,10 @@ export interface SprintResponse {
   createdById: string | null;
   createdAt: Date;
   updatedAt: Date;
+  /** Số nhiệm vụ trong sprint (FE hiển thị "x/y" ở danh sách sprint). */
+  taskTotal: number;
+  /** Số nhiệm vụ chưa hoàn thành trong sprint. */
+  taskOpen: number;
   project?: { id: string; code: string; name: string; status: string };
   session?: { id: string; code: string; name: string; status: string };
 }
@@ -55,6 +59,8 @@ export interface SprintBoardTask {
   status: string;
   priority: string;
   assigneeId: string | null;
+  /** Tên hiển thị của người nhận việc (bảng sprint không bao giờ lộ UUID thô). */
+  assigneeName: string | null;
   progress: number;
   dueDate: Date | null;
 }
@@ -99,7 +105,7 @@ const notFound = () =>
 
 function toSprintResponse(
   s: Sprint,
-  extras?: { project?: SprintResponse['project']; session?: SprintResponse['session'] },
+  extras?: { project?: SprintResponse['project']; session?: SprintResponse['session']; taskTotal?: number; taskOpen?: number },
 ): SprintResponse {
   return {
     // Canonical lowercase UUIDs (mssql UNIQUEIDENTIFIER reads back uppercase).
@@ -116,11 +122,13 @@ function toSprintResponse(
     createdById: s.createdById ? s.createdById.toLowerCase() : null,
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
-    ...(extras ?? {}),
+    taskTotal: extras?.taskTotal ?? 0,
+    taskOpen: extras?.taskOpen ?? 0,
+    ...(extras ? { project: extras.project, session: extras.session } : {}),
   };
 }
 
-function toBoardTask(t: Task): SprintBoardTask {
+function toBoardTask(t: Task, assigneeName?: string): SprintBoardTask {
   return {
     id: t.id,
     code: t.code,
@@ -130,6 +138,7 @@ function toBoardTask(t: Task): SprintBoardTask {
     status: t.status,
     priority: t.priority,
     assigneeId: t.assigneeId ?? null,
+    assigneeName: assigneeName ?? null,
     progress: t.progress,
     dueDate: t.dueDate ?? null,
   };
@@ -224,7 +233,42 @@ export class SprintsService {
       .skip((q.page - 1) * q.pageSize)
       .take(q.pageSize);
     const [items, total] = await qb.getManyAndCount();
-    return { items: items.map((s) => toSprintResponse(s)), total };
+    const counts = await this.taskCounts(items.map((s) => s.id));
+    return {
+      items: items.map((s) =>
+        toSprintResponse(s, {
+          taskTotal: counts.get(s.id.toLowerCase())?.total ?? 0,
+          taskOpen: counts.get(s.id.toLowerCase())?.open ?? 0,
+        }),
+      ),
+      total,
+    };
+  }
+
+  /** Đếm nhiệm vụ theo sprint cho danh sách (một truy vấn cho cả trang). */
+  private async taskCounts(
+    sprintIds: string[],
+  ): Promise<Map<string, { total: number; open: number }>> {
+    const map = new Map<string, { total: number; open: number }>();
+    if (!sprintIds.length) return map;
+    const params = sprintIds.map((_, i) => `@${i}`).join(',');
+    const rows: Array<{ sprintId: string; total: number | string; open: number | string }> =
+      await this.dataSource.query(
+        `SELECT sprintId,
+                COUNT(*) AS total,
+                SUM(CASE WHEN status <> 'done' THEN 1 ELSE 0 END) AS [open]
+         FROM tasks
+         WHERE deletedAt IS NULL AND sprintId IN (${params})
+         GROUP BY sprintId`,
+        sprintIds,
+      );
+    for (const row of rows) {
+      map.set(String(row.sprintId).toLowerCase(), {
+        total: Number(row.total ?? 0),
+        open: Number(row.open ?? 0),
+      });
+    }
+    return map;
   }
 
   /** Internal student read: caller must resolve the principal's active assignment. */
@@ -246,7 +290,10 @@ export class SprintsService {
       this.projects.findOne({ where: { id: sprint.projectId } }),
       sprint.sessionId ? this.sessions.findOne({ where: { id: sprint.sessionId } }) : Promise.resolve(null),
     ]);
+    const counts = await this.taskCounts([sprint.id]);
     return toSprintResponse(sprint, {
+      taskTotal: counts.get(sprint.id.toLowerCase())?.total ?? 0,
+      taskOpen: counts.get(sprint.id.toLowerCase())?.open ?? 0,
       project: project
         ? { id: project.id, code: project.code, name: project.name, status: project.status }
         : undefined,
@@ -528,12 +575,31 @@ export class SprintsService {
       return a.createdAt.getTime() - b.createdAt.getTime();
     });
     const start = (q.page - 1) * q.pageSize;
-    const columns: SprintBoardColumn[] = BOARD_ORDER.filter((status) => !q.status || status === q.status).map(
-      (status) => {
-        const inColumn = tasks.filter((t) => t.status === status);
-        return { status, count: inColumn.length, tasks: inColumn.slice(start, start + q.pageSize).map(toBoardTask) };
-      },
-    );
+    const columnPages = BOARD_ORDER.filter((status) => !q.status || status === q.status).map((status) => {
+      const inColumn = tasks.filter((t) => t.status === status);
+      return { status, count: inColumn.length, tasks: inColumn.slice(start, start + q.pageSize) };
+    });
+    const assigneeIds = new Set<string>();
+    for (const column of columnPages) {
+      for (const task of column.tasks) {
+        if (task.assigneeId) assigneeIds.add(task.assigneeId.toLowerCase());
+      }
+    }
+    const ids = [...assigneeIds];
+    const people: Array<{ id: string; displayName: string | null; email: string }> = ids.length
+      ? await this.dataSource.query(
+          `SELECT id, displayName, email FROM users WHERE id IN (${ids.map((_, i) => `@${i}`).join(',')})`,
+          ids,
+        )
+      : [];
+    const namesById = new Map(people.map((p) => [String(p.id).toLowerCase(), p.displayName?.trim() || p.email]));
+    const columns: SprintBoardColumn[] = columnPages.map((column) => ({
+      ...column,
+      tasks: column.tasks.map((task) => {
+        const name = task.assigneeId ? namesById.get(task.assigneeId.toLowerCase()) : undefined;
+        return toBoardTask(task, name);
+      }),
+    }));
     const now = Date.now();
     return {
       sprint: {

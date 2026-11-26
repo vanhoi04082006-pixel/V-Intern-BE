@@ -13,7 +13,7 @@ import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import cookieParser from 'cookie-parser';
-import { appConfig } from './config/configuration';
+import { appConfig, AppConfig } from './config/configuration';
 import { ENTITIES } from './database/entities';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
@@ -61,29 +61,20 @@ import { ReportsModule } from './reports/reports.module';
     }),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (cs: ConfigService) => ({
-        type: 'mssql' as const,
-        host: cs.get<string>('DB_HOST', 'localhost'),
-        port: Number(cs.get<string>('DB_PORT', '1433')),
-        database: cs.get<string>('DB_NAME', 'VIntern'),
-        username: cs.get<string>('DB_USERNAME', 'vintern_app'),
-        password: cs.get<string>('DB_PASSWORD', ''),
-        options: {
-          useUTC: true,
-          // Env vars are STRINGS — ConfigService returns them raw, and
-          // mssql@11 rejects non-boolean encrypt/trustServerCertificate.
-          // Convert with the same semantics as src/database/data-source.ts
-          // (Phase 3.5: latent runtime bug exposed by the CI API smoke boot).
-          encrypt: cs.get<string>('DB_ENCRYPT', 'false') !== 'false',
-          trustServerCertificate: cs.get<string>('DB_TRUST_SERVER_CERTIFICATE', 'true') !== 'false',
-        },
-        entities: ENTITIES,
-        // Migrations are the ONLY schema mechanism (production-safe).
-        synchronize: false,
-        migrationsRun: false,
-        logging: false,
-        requestTimeout: 15_000,
-      }),
+      useFactory: (cs: ConfigService) => {
+        const { name, encrypt, trustServerCertificate, ...connection } = cs.getOrThrow<AppConfig['db']>('db');
+        return {
+          ...connection,
+          type: 'mssql' as const,
+          database: name,
+          options: { useUTC: true, encrypt, trustServerCertificate },
+          entities: ENTITIES,
+          synchronize: false,
+          migrationsRun: false,
+          logging: false,
+          requestTimeout: 15_000,
+        };
+      },
     }),
     AuthModule,
     UsersModule,

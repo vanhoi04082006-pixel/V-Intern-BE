@@ -1,12 +1,13 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { FindOneOptions, In, IsNull, Repository } from 'typeorm';
 import { hash } from 'bcryptjs';
 import { User, UserStatus } from './entities/user.entity';
 import { Role } from '../rbac/entities/role.entity';
 import { UserRole } from '../rbac/entities/user-role.entity';
 import { ActivityService } from '../audit/activity.service';
 import { AuditService } from '../audit/audit.service';
+import { RefreshToken } from '../auth/entities/refresh-token.entity';
 import { isUniqueViolation } from '../common/utils/db-errors';
 import { PermissionsService } from '../rbac/permissions.service';
 import { toUserResponse, UserResponse } from './user-response';
@@ -25,7 +26,6 @@ export class UsersService {
   constructor(
     @InjectRepository(User) private readonly users: Repository<User>,
     @InjectRepository(Role) private readonly roles: Repository<Role>,
-    @InjectRepository(UserRole) private readonly userRoles: Repository<UserRole>,
     private readonly audit: AuditService,
     private readonly activity: ActivityService,
     private readonly notifications: NotificationsService,
@@ -61,6 +61,7 @@ export class UsersService {
     if (q.status) qb.andWhere('u.status = :status', { status: q.status });
     if (q.roleCode) qb.andWhere(`(EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.roleId WHERE ur.userId=u.id AND r.code=:roleCode) OR EXISTS (SELECT 1 FROM group_members gm JOIN group_roles gr ON gr.groupId=gm.groupId JOIN roles r ON r.id=gr.roleId WHERE gm.userId=u.id AND r.code=:roleCode))`, { roleCode: q.roleCode });
     qb.orderBy('u.createdAt', 'DESC')
+      .addOrderBy('u.id', 'DESC')
       .skip((q.page - 1) * q.pageSize)
       .take(q.pageSize);
     const [items, total] = await qb.getManyAndCount();
@@ -68,7 +69,11 @@ export class UsersService {
   }
 
   async getOne(id: string): Promise<User> {
-    const user = await this.users.findOne({ where: { id } });
+    return this.requireUser(this.users, { where: { id } });
+  }
+
+  private async requireUser(repository: Repository<User>, options: FindOneOptions<User>): Promise<User> {
+    const user = await repository.findOne(options);
     if (!user) {
       throw new NotFoundException({
         statusCode: 404,
@@ -84,6 +89,9 @@ export class UsersService {
     ctx: ActorContext,
   ): Promise<UserResponse> {
     const email = input.email.trim().toLowerCase();
+    if (Buffer.byteLength(input.password, 'utf8') > 72) {
+      throw new BadRequestException('Password must be at most 72 UTF-8 bytes.');
+    }
     const existing = await this.users.findOne({ where: [{ email }, { username: input.username }] });
     if (existing) {
       throw new ConflictException({
@@ -96,36 +104,50 @@ export class UsersService {
       });
     }
 
+    const roles = await this.resolveCreationRoles(input.roleCodes ?? [], ctx);
     const passwordHash = await hash(input.password, BCRYPT_ROUNDS);
-    let user: User;
-    try {
-      user = await this.users.save(
-        this.users.create({
+    const user = await this.users.manager.transaction(async (em) => {
+      let created: User;
+      try {
+        created = await em.save(em.create(User, {
           email,
           username: input.username,
           displayName: input.displayName,
           passwordHash,
           status: 'active',
-        }),
-      );
-    } catch (err) {
-      if (isUniqueViolation(err)) {
-        throw new ConflictException({
-          statusCode: 409,
-          code: 'CONFLICT',
-          message: 'Email or username already exists.',
-        });
+        }));
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          throw new ConflictException({
+            statusCode: 409,
+            code: 'CONFLICT',
+            message: 'Email or username already exists.',
+          });
+        }
+        throw err;
       }
-      throw err;
-    }
-
-    await this.assignRoles(user.id, input.roleCodes ?? [], ctx);
-    await this.notifications.notifyUsers([user.id], {
-      type: 'system',
-      title: 'Chào mừng đến V-Intern',
-      body: 'Tài khoản của bạn đã được quản trị viên tạo. Hãy đổi mật khẩu sau lần đăng nhập đầu tiên.',
-      category: 'system',
+      if (roles.length > 0) {
+        await em.insert(UserRole, roles.map((role) => ({ userId: created.id, roleId: role.id })));
+      }
+      await this.notifications.notifyUsers([created.id], {
+        type: 'system',
+        title: 'Chào mừng đến V-Intern',
+        body: 'Tài khoản của bạn đã được quản trị viên tạo. Hãy đổi mật khẩu sau lần đăng nhập đầu tiên.',
+        category: 'system',
+      }, em);
+      return created;
     });
+    if (roles.length > 0) {
+      await this.audit.record({
+        actorId: ctx.actorId ?? null,
+        action: 'user.role_assigned',
+        targetType: 'user',
+        targetId: user.id,
+        detail: { roles: roles.map((role) => role.code) },
+        ip: ctx.ip,
+        userAgent: ctx.userAgent,
+      });
+    }
     await this.audit.record({
       actorId: ctx.actorId ?? null,
       action: 'user.created',
@@ -191,9 +213,15 @@ export class UsersService {
         message: 'You cannot lock or delete your own account.',
       });
     }
-    const user = await this.getOne(id);
+    const user = await this.users.manager.transaction(async (em) => {
+      const current = await this.requireUser(em.getRepository(User), { where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (current.status !== status) {
+        await em.update(User, id, { status, authVersion: current.authVersion + 1 });
+        await em.update(RefreshToken, { userId: id, revokedAt: IsNull() }, { revokedAt: new Date() });
+      }
+      return current;
+    });
     const from = user.status;
-    await this.users.update(id, { status });
     await this.audit.record({
       actorId: ctx.actorId ?? null,
       action: 'user.status_changed',
@@ -214,8 +242,7 @@ export class UsersService {
     return toUserResponse(await this.getOne(id));
   }
 
-  /** Idempotent direct role assignment by role CODE (bootstrap/admin flows). */
-  async assignRoles(userId: string, roleCodes: string[], ctx: ActorContext): Promise<string[]> {
+  private async resolveCreationRoles(roleCodes: string[], ctx: ActorContext): Promise<Role[]> {
     // Normalize BEFORE lookup: codes are lowercase by convention; casing or
     // padding must not bypass (' Admin ' resolves to admin, still gated below).
     const wanted = [...new Set(roleCodes.map((c) => c.trim().toLowerCase()).filter((c) => c.length > 0))];
@@ -232,21 +259,6 @@ export class UsersService {
     }
     // P0 BE-001: grant policy — actor may only convey permissions they hold.
     await this.permissions.assertGrantableRoles(ctx.actorId, roleEntities);
-    const existing = await this.userRoles.find({ where: { userId } });
-    const existingIds = new Set(existing.map((r) => r.roleId));
-    const toAdd = roleEntities.filter((r) => !existingIds.has(r.id));
-    if (toAdd.length > 0) {
-      await this.userRoles.insert(toAdd.map((r) => ({ userId, roleId: r.id })));
-    }
-    await this.audit.record({
-      actorId: ctx.actorId ?? null,
-      action: 'user.role_assigned',
-      targetType: 'user',
-      targetId: userId,
-      detail: { roles: toAdd.map((r) => r.code) },
-      ip: ctx.ip,
-      userAgent: ctx.userAgent,
-    });
-    return roleEntities.map((r) => r.code);
+    return roleEntities;
   }
 }

@@ -104,7 +104,7 @@ async function docx(bytes) {
     ),
   );
 }
-async function pdf(bytes) {
+async function pdf(bytes, countPages) {
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const task = getDocument({
     data: new Uint8Array(bytes),
@@ -123,6 +123,7 @@ async function pdf(bytes) {
   let chars = 0;
   try {
     if (document.numPages > 100) throw Error("CV_PAGE_LIMIT");
+    if (countPages) return document.numPages;
     for (let page = 1; page <= document.numPages; page++) {
       const content = await (await document.getPage(page)).getTextContent();
       if (content.items.length > 10000) throw Error("CV_TEXT_LIMIT");
@@ -152,8 +153,8 @@ process.stdin.on("end", async () => {
   try {
     const value = JSON.parse(input),
       bytes = Buffer.from(value.bytes, "base64");
-    const segments = await (value.format === "pdf" ? pdf(bytes) : docx(bytes));
-    process.stdout.write(JSON.stringify(segments));
+    const result = await (value.format === "pdf" ? pdf(bytes, value.countPages === true) : docx(bytes));
+    process.stdout.write(JSON.stringify(result));
   } catch {
     process.exitCode = 2;
   }

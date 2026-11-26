@@ -1,7 +1,29 @@
 import { CvStorage } from "./cv-storage";
 import { ConfigService } from "@nestjs/config";
+import { once } from "node:events";
+import PDFDocument from "pdfkit";
+import { cvProcessEnvironment } from "./cv-process-environment";
 describe("private CV intake", () => {
   const storage = new CvStorage(new ConfigService());
+  it("only retains allowlisted OS variables and uses the converter scratch directory", () => {
+    const parent = { PATH: "tool-path", SYSTEMROOT: "os-dir", TEMP: "project-temp", JWT_SECRET: "dummy", NODE_OPTIONS: "dummy", DB_PASSWORD: "dummy" };
+    expect(cvProcessEnvironment(parent)).toEqual({ PATH: "tool-path", SYSTEMROOT: "os-dir", TEMP: "project-temp" });
+    expect(cvProcessEnvironment(parent, "converter-temp")).toEqual({
+      PATH: "tool-path", SYSTEMROOT: "os-dir", TMPDIR: "converter-temp", TEMP: "converter-temp", TMP: "converter-temp",
+    });
+  });
+  it("extracts a readable PDF using the restricted subprocess environment", async () => {
+    const doc = new PDFDocument();
+    const chunks: Buffer[] = [];
+    doc.on("data", (chunk: Buffer) => chunks.push(chunk));
+    const ended = once(doc, "end");
+    doc.text("Fixture profile and project experience").end();
+    await ended;
+    await expect(storage.extract(Buffer.concat(chunks), "application/pdf", "cv.pdf")).resolves.toEqual({
+      format: "pdf",
+      segments: [{ ref: "page:1", text: "Fixture profile and project experience" }],
+    });
+  });
   it("rejects oversize, unsupported MIME, disguised file and unsafe format before parsing", async () => {
     for (const [buffer, mime, name] of [
       [Buffer.alloc(5 * 1024 * 1024 + 1), "application/pdf", "cv.pdf"],

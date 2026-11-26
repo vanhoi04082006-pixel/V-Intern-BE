@@ -31,8 +31,8 @@ export class CreateSlotDto {
   @IsDateString() endsAt!: string;
   @IsString() @Length(1, 64) timezone!: string;
   @IsInt() @Min(1) @Max(100) capacity!: number;
-  @IsInt() @Min(30) @Max(10080) minimumPreparationMinutes = 60;
-  @IsInt() @Min(5) @Max(10080) credentialsLeadMinutes = 30;
+  @IsInt() @Min(2) @Max(10080) minimumPreparationMinutes = 60;
+  @IsInt() @Min(1) @Max(10080) credentialsLeadMinutes = 30;
 }
 export class ApplyDto {
   @IsUUID() roundId!: string;

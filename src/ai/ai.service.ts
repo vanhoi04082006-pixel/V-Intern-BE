@@ -5,15 +5,17 @@ import { DataSource, Repository } from 'typeorm';
 import { AiRun } from './entities/ai-run.entity';
 import {
   AiProvider,
+  AiTokenUsage,
   AI_PROVIDER_TOKEN,
 } from './ai-provider.interface';
-import { AiProviderUnavailableError, aiErrorCode } from './ai-errors';
+import { AiInvalidResponseError, AiProviderUnavailableError, AiRunInterruptedError, aiErrorCode } from './ai-errors';
 import { withBoundedRetries } from './ai-retry';
 import { AiRuntimeService } from './ai-runtime.service';
 import { GeminiProvider } from './providers/gemini.provider';
 import type { AiInvocation, AiOutcome } from './ai-invocation';
 import { businessAgent } from '../agents/definitions/business-agents';
 import { BusinessAgentEngine } from '../agents/runtime/business-agent-engine';
+import { ShopAiKeyRouter } from './shopaikey-router';
 
 /**
  * AI CORE facade (Phase 4, spec 21/33/39) — the ONLY entry point domain
@@ -37,7 +39,7 @@ export class AiService {
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly config: ConfigService,
     // Provider may legitimately be NULL (AI unconfigured) — optional token.
-    @Inject(AI_PROVIDER_TOKEN) private readonly provider: AiProvider | null,
+    @Inject(AI_PROVIDER_TOKEN) private readonly provider: AiProvider | ShopAiKeyRouter | null,
     private readonly runtime: AiRuntimeService,
     private readonly business: BusinessAgentEngine,
   ) {}
@@ -54,6 +56,10 @@ export class AiService {
     return this.provider?.model ?? null;
   }
 
+  routingPolicy(route: string, actor: string | null): string | undefined {
+    return this.provider instanceof ShopAiKeyRouter ? this.provider.policy(route, actor) : undefined;
+  }
+
   /**
    * Run a structured AI task with full provenance. Transactionally inserts
    * the run row, calls the provider (bounded retries), then finalizes the
@@ -62,15 +68,26 @@ export class AiService {
   async generateStructuredWithRun<T>(params: AiInvocation<T>): Promise<AiOutcome<T>> {
     if (!this.provider) throw new AiProviderUnavailableError();
     const definition = businessAgent(params.feature);
-    return definition ? this.business.run(definition, params, invocation => this.generateRaw(invocation)) : this.generateRaw(params);
+    const route = definition?.id ?? (params.feature === 'agent.knowledge-assistant' ? 'knowledge-assistant' : params.feature);
+    const actor = params.actorId ?? params.userId;
+    const routingPolicy = this.routingPolicy(route, actor);
+    return definition
+      ? this.business.run(definition, { ...params, routingPolicy }, invocation => this.generateRaw(invocation, route, actor))
+      : this.generateRaw(params, route, actor);
   }
 
-  private async generateRaw<T>(params: AiInvocation<T>): Promise<AiOutcome<T>> {
+  private async generateRaw<T>(params: AiInvocation<T>, route: string, actor: string | null): Promise<AiOutcome<T>> {
     if (!this.provider) {
       throw new AiProviderUnavailableError();
     }
+    params.signal?.throwIfAborted();
     const configured = this.provider instanceof GeminiProvider ? await this.runtime.effective() : null;
-    const provider = configured && this.provider instanceof GeminiProvider ? this.provider.withRuntimeOptions(configured.policy) : this.provider;
+    const defaultRetries = configured?.policy.maxRetries ?? this.config.get<number>('ai.maxRetries', 2);
+    const maxRetries = Math.min(defaultRetries, params.maxRetries ?? defaultRetries);
+    const routed = this.provider instanceof ShopAiKeyRouter;
+    const provider = this.provider instanceof ShopAiKeyRouter
+      ? this.provider.resolve(route, actor, params.request, maxRetries > 0)
+      : configured && this.provider instanceof GeminiProvider ? this.provider.withRuntimeOptions(configured.policy) : this.provider;
 
     const startedAt = new Date();
     // Provenance row is written through a dedicated short transaction so a
@@ -90,14 +107,17 @@ export class AiService {
       return em.save(row);
     });
 
+    const observed: { usage?: AiTokenUsage } = {};
+    const request = routed ? { ...params.request, observeUsage: (usage: AiTokenUsage) => { observed.usage = usage; } } : params.request;
     try {
       const result = await withBoundedRetries(
-        () => provider.generateStructured(params.request),
-        { maxRetries: params.maxRetries === undefined ? (configured?.policy.maxRetries ?? this.config.get<number>('ai.maxRetries', 2))
-          : Math.min(configured?.policy.maxRetries ?? this.config.get<number>('ai.maxRetries', 2), params.maxRetries) },
+        () => provider.generateStructured(request, params.signal),
+        { signal: params.signal, maxRetries: routed ? 0 : maxRetries },
       );
-      await this.runs.update(run.id, {
+      params.signal?.throwIfAborted();
+      await this.runs.update({ id: run.id, status: 'running' }, {
         status: 'succeeded',
+        provider: result.provider,
         model: result.model,
         completedAt: new Date(),
         latencyMs: result.latencyMs,
@@ -105,19 +125,28 @@ export class AiService {
         outputTokens: result.outputTokens,
       });
       const saved = await this.runs.findOneOrFail({ where: { id: run.id } });
+      if (saved.status !== 'succeeded') throw new AiRunInterruptedError();
       return { data: result.data, run: saved, result };
     } catch (err) {
       const code = aiErrorCode(err);
-      await this.runs.update(run.id, {
+      await this.runs.update({ id: run.id, status: 'running' }, {
         status: 'failed',
         completedAt: new Date(),
         latencyMs: Date.now() - startedAt.getTime(),
         errorCode: code,
+        ...(observed.usage && {
+          inputTokens: safeSqlTokens(observed.usage.inputTokens),
+          outputTokens: safeSqlTokens(observed.usage.outputTokens),
+        }),
       });
-      this.logger.warn(
-        `AI run ${run.id} failed: ${code} (${err instanceof Error ? err.message : String(err)})`,
-      );
+      const reason = err instanceof AiInvalidResponseError && /^(?:CV_QUALITY|GEMINI_COMPLETION|SHOPAIKEY_COMPLETION|SPRINT_PLAN)_[A-Z_]{1,40}$/.test(err.reason) ? ` (${err.reason})` : '';
+      const reasoning = safeSqlTokens(observed.usage?.reasoningTokens ?? null);
+      this.logger.warn(`AI run ${run.id} failed: ${code}${reason}${reasoning === null ? '' : ` reasoningTokens=${reasoning}`}`);
       throw err;
     }
   }
+}
+
+function safeSqlTokens(value: number | null): number | null {
+  return value !== null && Number.isInteger(value) && value >= 0 && value <= 2_147_483_647 ? value : null;
 }

@@ -13,7 +13,7 @@ import {
 } from './recruitment-rate-limit.guard';
 import { RecruitmentService } from './recruitment.service';
 import { RecruitmentEvaluationService } from './recruitment-evaluation.service';
-import { SaveAnswerDto, SelectRoleDto, QueryCandidatesDto } from './dto/recruitment.dto';
+import { ClarifyInterviewDto, SaveAnswerDto, SelectRoleDto, QueryCandidatesDto } from './dto/recruitment.dto';
 import { PaginationQueryDto } from '../common/pagination/pagination-query.dto';
 
 /**
@@ -105,7 +105,9 @@ export class RecruitmentController {
   @Post('me/interviews/:id/conversation/clarify')
   @RecruitmentRateLimit('interview-chat')
   @RequirePermissions('recruitment.answer.own')
-  clarifyConversation(@CurrentUser('userId') userId: string, @Param('id', ParseUUIDPipe) id: string) { return this.conversation.clarify(userId, id); }
+  clarifyConversation(@CurrentUser('userId') userId: string, @Param('id', ParseUUIDPipe) id: string, @Body() dto?: ClarifyInterviewDto) {
+    return this.conversation.clarify(userId, id, dto?.text);
+  }
 
   @Post('me/interviews/:id/conversation/next')
   @RecruitmentRateLimit('interview-chat')

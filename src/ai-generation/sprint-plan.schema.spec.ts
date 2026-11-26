@@ -19,6 +19,12 @@ const sprint = (overrides: Record<string, unknown> = {}) => ({
 });
 
 describe('validateSprintPlan', () => {
+  it('requires the explicitly requested sprint count before the draft can be shown', () => {
+    const raw = { sprints: [sprint(), sprint({ name: 'Extra sprint', startDate: '2026-11-15', endDate: '2026-11-30', tasks: [] })] };
+    expect(() => validateSprintPlan(raw, 1)).toThrow(expect.objectContaining({ reason: 'SPRINT_PLAN_COUNT_MISMATCH' }));
+    expect(validateSprintPlan({ sprints: [sprint()] }, 1).sprints).toHaveLength(1);
+    expect(validateSprintPlan(raw).sprints).toHaveLength(2);
+  });
   it('preserves task outputs, estimates, skills, subtasks and milestone dependencies', () => {
     const plan = validateSprintPlan({ milestones: [{ key: 'm1', title: 'Ready for demo', dueDate: '2026-11-10', taskKeys: ['api', 'ui'] }], sprints: [sprint({ startDate: '2026-11-01', endDate: '2026-11-14', tasks: [
       { key: 'api', title: 'API', dueDate: '2026-11-04', expectedOutput: 'Validated endpoint', estimatedHours: 4, skillTags: ['REST'], complexity: 'beginner' },
@@ -69,5 +75,19 @@ describe('validateSprintPlan', () => {
     const plan = validateSprintPlan({ sprints: [sprint({ approved: true, score: 95 })] });
     expect(plan.sprints[0]).not.toHaveProperty('approved');
     expect(plan.sprints[0]).not.toHaveProperty('score');
+  });
+  it('replaces placeholder sprint names with a descriptive Vietnamese name', () => {
+    const plan = validateSprintPlan({ sprints: [sprint({ name: 'Tên Sprint 1', goal: 'Thiết lập schema và API. Kiểm thử.' })] });
+    expect(plan.sprints[0].name).toBe('Sprint 1 · Thiết lập schema và API');
+    const fallback = validateSprintPlan({ sprints: [sprint({ name: 'Sprint name', goal: null })] });
+    expect(fallback.sprints[0].name).toBe('Sprint 1 · Setup repo');
+  });
+  it('rejects text that drifts into a foreign script', () => {
+    expect(() =>
+      validateSprintPlan({ sprints: [sprint({ tasks: [{ title: 'Sửa lỗi kết nối तथा dữ liệu' }] })] }),
+    ).toThrow(/Vietnamese/);
+    expect(() =>
+      validateSprintPlan({ sprints: [sprint({ goal: 'Xây dựng API và テスト' })] }),
+    ).toThrow(/Vietnamese/);
   });
 });

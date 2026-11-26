@@ -21,7 +21,7 @@ const { Permission } = require('../../src/rbac/entities/permission.entity');
   try {
     const state = new AgentStateStore(db);
     const permissions = new PermissionsService(...[UserRole, GroupMember, GroupRole, Role, RolePermission, Permission].map(entity => db.getRepository(entity)));
-    const ai = { modelName: 'test-only', generateStructuredWithRun: async ({ request }) => {
+    const ai = { modelName: 'test-only', routingPolicy: () => undefined, generateStructuredWithRun: async ({ request }) => {
       if (mode === 'pause' && request.input.observations.length) { process.send('checkpointed'); await new Promise(() => undefined); }
       const raw = request.input.observations.length
         ? { action: 'final', toolName: 'none', query: '', answer: 'Chưa đủ nguồn để kết luận.', citationIds: [], insufficientEvidence: true }

@@ -10,7 +10,9 @@ const base = {
 };
 describe("scheduled interview admission", () => {
   it.each([
-    [-1, "waiting"],
+    [-10 * 60000 - 1000, "waiting"],
+    [-10 * 60000, "ready"],
+    [-1, "ready"],
     [0, "ready"],
     [14 * 60000 + 59000, "ready"],
     [15 * 60000 - 1, "ready"],

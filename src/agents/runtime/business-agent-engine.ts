@@ -90,13 +90,14 @@ export class BusinessAgentEngine {
       contextHash,
       intentId: params.intentId ?? randomUUID(),
     });
+    const policyVersion = params.routingPolicy ?? 'business-agent-v1';
     const row = await this.state.create({
       actorId: actor,
       requestId,
       agentId: definition.id,
       agentVersion: definition.version,
       promptVersion: definition.promptVersion,
-      policyVersion: "business-agent-v1",
+      policyVersion,
       input: {
         feature: params.feature,
         resourceType: params.resourceType,
@@ -129,6 +130,7 @@ export class BusinessAgentEngine {
     };
     if (row.status === "succeeded")
       return unpack(JSON.parse(row.outputJson!) as PersistedOutput);
+    if (row.policyVersion !== policyVersion) throw new AgentRuntimeError('AGENT_VERSION_UNAVAILABLE');
     const lease = await this.state.claim(
       row.id,
       60000,
@@ -154,6 +156,10 @@ export class BusinessAgentEngine {
       );
       await this.telemetry.record(row.id, "model", {
         model: result.result.model,
+        requestedModel: result.result.requestedModel,
+        provider: result.result.provider,
+        fallbackUsed: result.result.fallbackUsed,
+        estimatedMicrocredits: result.result.estimatedMicrocredits,
         inputTokens: result.result.inputTokens,
         outputTokens: result.result.outputTokens,
         latencyMs: result.result.latencyMs,
@@ -162,7 +168,7 @@ export class BusinessAgentEngine {
     try {
       await this.telemetry.record(row.id, "started", {
         promptVersion: definition.promptVersion,
-        policyVersion: "business-agent-v1",
+        policyVersion,
         status: "running",
       });
       const saver = new SqlAgentCheckpointer(this.state, lease),
@@ -171,7 +177,7 @@ export class BusinessAgentEngine {
           recursionLimit: budget.maxSteps + 2,
         };
       const builder = new StateGraph(graphState)
-        .addNode("decide", async (data) => {
+        .addNode("decide", async (data, options) => {
           await this.scope.resolve(
             actor,
             definition,
@@ -193,6 +199,7 @@ export class BusinessAgentEngine {
             resourceId: row.id,
             promptVersion: definition.promptVersion,
             maxRetries: 0,
+            signal: options?.signal,
             request: {
               task: "business-agent-decision",
               systemPrompt: BUSINESS_AGENT_PROMPT,
@@ -257,7 +264,7 @@ export class BusinessAgentEngine {
           });
           return { observations: [...data.observations, observation] };
         })
-        .addNode("answer", async (data) => {
+        .addNode("answer", async (data, options) => {
           await this.scope.resolve(
             actor,
             definition,
@@ -300,6 +307,7 @@ export class BusinessAgentEngine {
           const result = await transport({
             ...params,
             maxRetries: Math.min(params.maxRetries ?? 1, 1),
+            signal: options?.signal,
             request,
           });
           await recordModel(result);
@@ -328,12 +336,12 @@ export class BusinessAgentEngine {
             () => {
               void (async () =>
                 withTimeout(
-                  graph.invoke(
-                    (await saver.getTuple(config))
-                      ? null
-                      : { observations: [] },
-                    config,
-                  ),
+                  async (signal) => {
+                    const invocation = { ...config, signal };
+                    const checkpoint = await saver.getTuple(invocation);
+                    signal.throwIfAborted();
+                    return graph.invoke(checkpoint ? null : { observations: [] }, invocation);
+                  },
                   Math.max(
                     1,
                     Math.min(
@@ -341,6 +349,7 @@ export class BusinessAgentEngine {
                       new Date(row.deadlineAt).getTime() - Date.now(),
                     ),
                   ),
+                  params.signal,
                 ))().then(resolve, reject);
             },
           );

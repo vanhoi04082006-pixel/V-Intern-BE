@@ -1,4 +1,5 @@
 import { AiProviderTimeoutError, isRetryableAiError } from './ai-errors';
+import { setTimeout as delay } from 'node:timers/promises';
 
 /**
  * Bounded retry helper (Phase 4, spec 28).
@@ -18,10 +19,8 @@ export interface RetryOptions {
   baseDelayMs?: number;
   maxDelayMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  signal?: AbortSignal;
 }
-
-const defaultSleep = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function withBoundedRetries<T>(
   fn: (attempt: number) => Promise<T>,
@@ -30,18 +29,26 @@ export async function withBoundedRetries<T>(
   const maxRetries = Math.max(0, Math.floor(options.maxRetries));
   const base = options.baseDelayMs ?? 500;
   const cap = options.maxDelayMs ?? 8000;
-  const sleep = options.sleep ?? defaultSleep;
+  const { signal } = options;
+  const sleep = options.sleep ?? ((ms: number) => delay(ms, undefined, { signal }));
 
   let lastError: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    signal?.throwIfAborted();
     try {
       return await fn(attempt);
     } catch (err) {
+      signal?.throwIfAborted();
       lastError = err;
       const isLast = attempt === maxRetries;
       if (isLast || !isRetryableAiError(err)) throw err;
       const delay = Math.min(cap, base * 2 ** attempt);
-      await sleep(delay);
+      try {
+        await sleep(delay);
+      } catch (sleepError) {
+        signal?.throwIfAborted();
+        throw sleepError;
+      }
     }
   }
   /* istanbul ignore next — loop always returns or throws */
@@ -53,16 +60,28 @@ export async function withBoundedRetries<T>(
  * Node is never kept alive by a dangling handle. Rejection of the worked
  * promise is preserved when it settles first.
  */
-export async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+export async function withTimeout<T>(
+  run: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+  parent?: AbortSignal,
+): Promise<T> {
+  const controller = new AbortController();
+  const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal;
+  signal.throwIfAborted();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
   try {
+    const deadline = new Promise<never>((_, reject) => {
+      onAbort = () => reject(signal.reason);
+      signal.addEventListener('abort', onAbort, { once: true });
+      timer = setTimeout(() => controller.abort(new AiProviderTimeoutError(timeoutMs)), timeoutMs);
+    });
     return await Promise.race([
-      promise,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new AiProviderTimeoutError(timeoutMs)), timeoutMs);
-      }),
+      deadline,
+      Promise.resolve().then(() => run(signal)),
     ]);
   } finally {
     if (timer) clearTimeout(timer);
+    if (onAbort) signal.removeEventListener('abort', onAbort);
   }
 }

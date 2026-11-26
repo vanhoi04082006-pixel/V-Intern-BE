@@ -36,11 +36,8 @@ export class AuditService {
         ip: input.ip ?? null,
         userAgent: input.userAgent ?? null,
       });
-    } catch (err) {
-      this.logger.error(
-        `audit insert failed for action=${input.action}`,
-        err instanceof Error ? err.stack : String(err),
-      );
+    } catch {
+      this.logger.error(`audit insert failed for action=${input.action}`);
     }
   }
 

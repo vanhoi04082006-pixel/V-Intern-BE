@@ -200,6 +200,7 @@ describe('Platform core e2e — auth + RBAC + pagination + health', () => {
   it('login success → accessToken + roles + refresh cookie (HttpOnly, path-scoped)', async () => {
     const res = await login('e2e-admin@vintern.test', 'E2e-Password-1');
     expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
     expect(typeof res.body.accessToken).toBe('string');
     expect(res.body.user.roles).toContain('admin');
     const cookie = res.headers['set-cookie'] as unknown as string[];
@@ -211,6 +212,16 @@ describe('Platform core e2e — auth + RBAC + pagination + health', () => {
     const res = await login('e2e-admin@vintern.test', 'wrong-password');
     expect(res.status).toBe(401);
     expect(res.body.code).toBe('INVALID_CREDENTIALS');
+  });
+
+  it('requires JSON on the login endpoint before creating a session cookie', async () => {
+    const response = await request(apiBase()).post('/api/v1/auth/login').type('form').send({
+      email: 'e2e-admin@vintern.test',
+      password: 'E2e-Password-1',
+    });
+    expect(response.status).toBe(415);
+    expect(response.body.code).toBe('UNSUPPORTED_MEDIA_TYPE');
+    expect(response.headers['set-cookie']).toBeUndefined();
   });
 
   it('locked user → 403 ACCOUNT_LOCKED', async () => {
@@ -238,6 +249,34 @@ describe('Platform core e2e — auth + RBAC + pagination + health', () => {
     expect(res.body.code).toBe('ACCOUNT_LOCKED');
   });
 
+  it('reactivated user signs in with a fresh session after an account status change', async () => {
+    const credentials = { email: `e2e-reactivated-${RUN}@vintern.test`, password: 'E2e-Password-1' };
+    const admin = await login('e2e-admin@vintern.test', 'E2e-Password-1');
+    const authorization = `Bearer ${admin.body.accessToken}`;
+    const created = await request(apiBase()).post('/api/v1/users').set('Authorization', authorization).send({
+      ...credentials,
+      username: `e2e-reactivated-${RUN}`,
+      displayName: 'E2E Reactivated',
+      roleCodes: ['intern'],
+    });
+    expect(created.status).toBe(201);
+    const original = await login(credentials.email, credentials.password);
+    expect(original.status).toBe(200);
+    const cookie = (original.headers['set-cookie'] as unknown as string[])[0].split(';')[0];
+
+    for (const status of ['locked', 'active']) {
+      const changed = await request(apiBase()).patch(`/api/v1/users/${created.body.id}/status`).set('Authorization', authorization).send({ status });
+      expect(changed.status).toBe(200);
+    }
+
+    const previousAccess = await request(apiBase()).get('/api/v1/auth/me').set('Authorization', `Bearer ${original.body.accessToken}`);
+    expect(previousAccess.status).toBe(401);
+    const previousRefresh = await request(apiBase()).post('/api/v1/auth/refresh').set('Cookie', cookie);
+    expect(previousRefresh.status).toBe(401);
+    const updated = await login(credentials.email, credentials.password);
+    expect(updated.status).toBe(200);
+  });
+
   it('refresh rotates; replaying the OLD cookie revokes the family (401 REFRESH_REUSE)', async () => {
     const first = await login('e2e-admin@vintern.test', 'E2e-Password-1');
     const cookie = (first.headers['set-cookie'] as unknown as string[])[0].split(';')[0];
@@ -246,6 +285,7 @@ describe('Platform core e2e — auth + RBAC + pagination + health', () => {
       .post('/api/v1/auth/refresh')
       .set('Cookie', cookie);
     expect(second.status).toBe(200);
+    expect(second.headers['cache-control']).toBe('no-store');
     expect(second.body.accessToken).toBeTruthy();
 
     // replay the SAME (now-revoked) token → family revoked
@@ -434,6 +474,26 @@ describe('Platform core e2e — auth + RBAC + pagination + health', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.length).toBeGreaterThan(0);
     expect(res.body.data.some((row: { targetId: string }) => row.targetId.toLowerCase() === created.body.id.toLowerCase())).toBe(true);
+  });
+
+  it('lets an admin correct an invalid role and create the account with the same email', async () => {
+    const admin = await login('e2e-admin@vintern.test', 'E2e-Password-1');
+    const authorization = `Bearer ${admin.body.accessToken}`;
+    const account = {
+      email: `e2e-role-retry-${RUN}@vintern.test`,
+      username: `e2e-role-retry-${RUN}`,
+      displayName: 'E2E Role Retry',
+      password: 'E2e-Password-1',
+    };
+    const invalid = await request(apiBase()).post('/api/v1/users').set('Authorization', authorization).send({ ...account, roleCodes: ['unknown-test-role'] });
+    expect(invalid.status).toBe(404);
+    expect(invalid.body.code).toBe('ROLE_NOT_FOUND');
+    expect(await dataSource.getRepository(User).countBy({ email: account.email })).toBe(0);
+    const created = await request(apiBase()).post('/api/v1/users').set('Authorization', authorization).send({ ...account, roleCodes: ['intern'] });
+    expect(created.status).toBe(201);
+    const signedIn = await login(account.email, account.password);
+    expect(signedIn.status).toBe(200);
+    expect(signedIn.body.user.roles).toEqual(['intern']);
   });
 
   it('notification ownership: user cannot read/mark another user’s notification', async () => {

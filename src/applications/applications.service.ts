@@ -16,6 +16,15 @@ import { RecruitmentProfile } from "../recruitment/entities/recruitment-profile.
 import { computeAttemptGate } from "../recruitment/attempt-policy";
 export const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");
+
+// Recruitment owns the result. Only the admission of the current confirmed
+// booking can advance the display status of a booked CV application.
+const applicationDisplayStatus = `CASE WHEN a.status='booked' AND b.status='confirmed' AND EXISTS (
+  SELECT 1 FROM interview_admissions ia
+  JOIN recruitment_results rr ON rr.sessionId=ia.sessionId
+  WHERE ia.bookingId=b.id AND ia.bookingVersion=b.version AND rr.decision='passed'
+) THEN 'passed' ELSE a.status END`;
+
 export interface CandidateApplication {
   id: string;
   roundId: string;
@@ -237,11 +246,15 @@ export class ApplicationsService {
       "SELECT kind,message,createdAt FROM application_events WHERE applicationId=@0 ORDER BY createdAt,id",
       [app.id],
     );
-    const [booking] = await this.db.query(
-      "SELECT b.id,b.version,b.status,s.roleCode,r.name roleName,s.startsAt,s.endsAt,s.timezone FROM interview_bookings b JOIN interview_slots s ON s.id=b.slotId JOIN career_roles r ON r.code=s.roleCode WHERE b.applicationId=@0",
+    const [bookingRow] = await this.db.query(
+      `SELECT b.id,b.version,b.status,s.roleCode,r.name roleName,s.startsAt,s.endsAt,s.timezone,
+        ${applicationDisplayStatus} AS applicationStatus
+      FROM interview_bookings b JOIN cv_applications a ON a.id=b.applicationId
+      JOIN interview_slots s ON s.id=b.slotId JOIN career_roles r ON r.code=s.roleCode WHERE b.applicationId=@0`,
       [app.id],
     );
-    const [credentialMail] = booking ? await this.db.query(
+    const { applicationStatus, ...booking } = bookingRow ?? {};
+    const [credentialMail] = bookingRow ? await this.db.query(
       "SELECT TOP(1) status,CAST(CASE WHEN sealedPayload IS NOT NULL AND expiresAt>SYSUTCDATETIME() AND status IN('dead','accepted','bounced') THEN 1 ELSE 0 END AS bit) canResend FROM mail_outbox WHERE eventKey=@0 OR eventKey LIKE @1 ORDER BY createdAt DESC,id",
       [`booking:${booking.id}:${booking.version}:credentials`, `credential-recovery:${app.id}:%`],
     ) : [];
@@ -250,12 +263,12 @@ export class ApplicationsService {
       fullName: app.fullName,
       roundId: app.roundId,
       roundName: round?.name ?? null,
-      status: app.status,
+      status: applicationStatus ?? app.status,
       matchedRole: app.matchedRole,
       revision: app.revision,
       hasCv: !!app.fileId,
       timeline,
-      booking: booking ?? null,
+      booking: bookingRow ? booking : null,
       credentialMailStatus: credentialMail?.status ?? null,
       credentialCanResend: credentialMail?.canResend ?? false,
     };
@@ -287,7 +300,7 @@ export class ApplicationsService {
           retained = used.length > 0;
         }
         await em.query(
-          "UPDATE cv_applications SET fileId=@1,fileFormat=@2,fileSha256=@3,segmentsJson=@4,revision=revision+1,status=@5,factsJson=NULL,matchJson=NULL,matchedRole=NULL,updatedAt=SYSUTCDATETIME() WHERE id=@0",
+          "UPDATE cv_applications SET fileId=@1,fileFormat=@2,fileSha256=@3,segmentsJson=@4,revision=revision+1,status=@5,factsJson=NULL,matchJson=NULL,matchContextHash=NULL,matchedRole=NULL,workerAttempts=0,leaseToken=NULL,leaseUntil=NULL,lastCode=NULL,updatedAt=SYSUTCDATETIME() WHERE id=@0",
           [
             app.id,
             stored.id,
@@ -318,7 +331,9 @@ export class ApplicationsService {
   async listStaff(actor: string, roundId: string, page: number) {
     await this.rounds.authorize(actor, roundId);
     const items = await this.db.query(
-      "SELECT id,fullName,email,status,matchedRole,revision,createdAt,lastCode FROM cv_applications WHERE roundId=@0 ORDER BY createdAt DESC,id OFFSET @1 ROWS FETCH NEXT 25 ROWS ONLY",
+      `SELECT a.id,a.fullName,a.email,${applicationDisplayStatus} AS status,a.matchedRole,a.revision,a.createdAt,a.lastCode
+      FROM cv_applications a LEFT JOIN interview_bookings b ON b.applicationId=a.id
+      WHERE a.roundId=@0 ORDER BY a.createdAt DESC,a.id OFFSET @1 ROWS FETCH NEXT 25 ROWS ONLY`,
       [roundId, (page - 1) * 25],
     );
     const [count] = await this.db.query(

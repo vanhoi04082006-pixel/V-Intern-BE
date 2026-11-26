@@ -24,6 +24,14 @@ export class SaveAnswerDto {
   answerText!: string;
 }
 
+export class ClarifyInterviewDto {
+  @ApiPropertyOptional({ maxLength: 300 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  text?: string;
+}
+
 /**
  * M4 server-side candidate search (WP-4, ADR-12): search/role/eligibility/
  * status filters with stable sort and pagination. All optional and backward
