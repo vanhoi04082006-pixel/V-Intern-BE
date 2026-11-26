@@ -134,7 +134,10 @@ function buildHarness(opts?: {
     create: jest.fn((_entity: unknown, x: unknown) => ({ id: 'sprint-new', ...(x as object) })),
     query: jest.fn(async () => [{ v: 100 }]),
   };
-  const dataSource = { transaction: jest.fn(async (cb: (m: unknown) => Promise<unknown>) => cb(em)) };
+  const dataSource = {
+    query: jest.fn(async () => []),
+    transaction: jest.fn(async (cb: (m: unknown) => Promise<unknown>) => cb(em)),
+  };
   const permissions = { hasRole: jest.fn(async () => true) } as unknown as PermissionsService;
 
   const service = new SprintsService(

@@ -1,12 +1,14 @@
 import { Injectable } from "@nestjs/common";
 import { z } from "zod";
 import { AiService } from "../ai/ai.service";
+import { AiInvalidResponseError } from "../ai/ai-errors";
 import {
   CvFacts,
   CvSegment,
   RoleMatch,
-  validateCvFacts,
-  cvFactsOutputSchema,
+  cvEvidenceLines,
+  cvFactSelectionSchema,
+  resolveCvFactSelection,
   validateRoleMatch,
 } from "./application-policy";
 const prompt =
@@ -37,6 +39,7 @@ export class IntakeAgents {
     validate: (v: unknown) => T,
     outputSchema: Record<string, unknown>,
     promptVersion = `${feature}-v1`,
+    maxOutputTokens = 6000,
   ) {
     return (
       await this.ai.generateStructuredWithRun({
@@ -57,7 +60,7 @@ export class IntakeAgents {
           schemaName: feature.replace(/-/g, "_"),
           outputSchema,
           validate,
-          modelOptions: { temperature: 0.1, maxOutputTokens: 6000, thinkingLevel: 'low' },
+          modelOptions: { temperature: 0.1, maxOutputTokens, thinkingLevel: 'low' },
         },
       })
     ).data;
@@ -69,23 +72,25 @@ export class IntakeAgents {
     segments: CvSegment[],
     processingAttempt = 0,
   ): Promise<CvFacts> {
-    // One bounded repair uses the original evidence again. Never trim/filter
-    // unsupported facts into an apparently successful analysis.
+    const evidence = cvEvidenceLines(segments);
+    const contextEvidence = evidence.map(({ text }, evidenceIndex) => ({ evidenceIndex, text }));
+    // Retry only invalid output, using the same server-owned evidence.
     for (let citationRepairAttempt = 0; citationRepairAttempt < 2; citationRepairAttempt++) {
       try {
         return await this.invoke(
           "cv-analysis",
           actor,
           id,
-          { revision, processingAttempt, citationRepairAttempt, segments },
-          "Liệt kê kỹ năng có thật. Mỗi fact cần skill, ref sao chép chính xác từ segments.ref và quote nguyên văn liên tục trong segments.text của đúng ref đó. Chọn cụm ngắn 5–120 ký tự; giữ nguyên chữ hoa, dấu câu và khoảng trắng, không dịch, diễn giải, nối đoạn hoặc dùng dấu ba chấm. Không dùng tên/email/số điện thoại làm fact. confidence 0..1; missing liệt kê điều cần bổ sung." +
-            (citationRepairAttempt ? " Lần trước bị CV_EVIDENCE_INVALID hoặc sai schema: hãy đọc lại nguồn gốc và chỉ trích chuỗi có ít nhất 5 ký tự thực sự xuất hiện ở đúng ref. Nếu không có bằng chứng, trả facts rỗng và nêu missing, không đoán." : ""),
-          (v) => validateCvFacts(v, segments),
-          cvFactsOutputSchema,
-          "cv-analysis-v2",
+          { revision, processingAttempt, citationRepairAttempt, evidence: contextEvidence },
+          "Liệt kê kỹ năng có thật được nêu trong evidence. Mỗi fact gồm skill và evidenceIndex là số nguyên lấy từ chính đoạn chứng minh kỹ năng. Chỉ dùng đoạn thực sự hỗ trợ nhãn kỹ năng. Không đưa tên, email hoặc số điện thoại vào skill. confidence từ 0 đến 1. Nếu thiếu căn cứ, trả facts rỗng và nêu missing." +
+            (citationRepairAttempt ? " Lần trước sai schema hoặc trỏ đến đoạn không tồn tại. Hãy kiểm tra lại evidenceIndex và đúng hai trường của từng fact." : ""),
+          (value) => resolveCvFactSelection(value, evidence),
+          cvFactSelectionSchema,
+          "cv-analysis-v3",
+          2000,
         );
       } catch (error) {
-        const invalidOutput = error instanceof z.ZodError ||
+        const invalidOutput = error instanceof z.ZodError || error instanceof AiInvalidResponseError ||
           (error instanceof Error && error.message === "CV_EVIDENCE_INVALID");
         if (citationRepairAttempt !== 0 || !invalidOutput) throw error;
       }

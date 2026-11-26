@@ -76,4 +76,18 @@ describe('validateSprintPlan', () => {
     expect(plan.sprints[0]).not.toHaveProperty('approved');
     expect(plan.sprints[0]).not.toHaveProperty('score');
   });
+  it('replaces placeholder sprint names with a descriptive Vietnamese name', () => {
+    const plan = validateSprintPlan({ sprints: [sprint({ name: 'Tên Sprint 1', goal: 'Thiết lập schema và API. Kiểm thử.' })] });
+    expect(plan.sprints[0].name).toBe('Sprint 1 · Thiết lập schema và API');
+    const fallback = validateSprintPlan({ sprints: [sprint({ name: 'Sprint name', goal: null })] });
+    expect(fallback.sprints[0].name).toBe('Sprint 1 · Setup repo');
+  });
+  it('rejects text that drifts into a foreign script', () => {
+    expect(() =>
+      validateSprintPlan({ sprints: [sprint({ tasks: [{ title: 'Sửa lỗi kết nối तथा dữ liệu' }] })] }),
+    ).toThrow(/Vietnamese/);
+    expect(() =>
+      validateSprintPlan({ sprints: [sprint({ goal: 'Xây dựng API và テスト' })] }),
+    ).toThrow(/Vietnamese/);
+  });
 });

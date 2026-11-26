@@ -75,6 +75,7 @@ function buildSystemPrompt(): string {
     '10. Include a stable unique key per task, expectedOutput, estimatedHours (0.5..160), skillTags, complexity (beginner/intermediate/advanced), dependsOn (task keys) and optional parentKey for a subtask. References must stay in this plan, be acyclic and have dependencies scheduled earlier. Prefer 3 to 6 focused tasks per sprint over vague oversized tasks.',
     '11. Include milestones:[{key,title,dueDate,taskKeys}] for reviewable product outcomes. All deadlines must fit the session; milestone deadlines follow the referenced tasks. Treat parent tasks as grouping, without duplicating implementation work.',
     '12. If exactSprintCount is true, output exactly sprintCount sprints. Regroup the blueprint tasks into that number of sprints, preserving prerequisites and essential outcomes. Keep each task description and completion check concise.',
+    '13. Write every human-readable field (sprint name, goal, task title, description, acceptance criteria, expected output) in natural Vietnamese. Never leave placeholder names such as "Tên Sprint 1" or "Sprint name", and never mix other scripts into the text.',
   ].join('\n');
 }
 

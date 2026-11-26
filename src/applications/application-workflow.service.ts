@@ -70,12 +70,17 @@ export class ApplicationWorkflow
       this.config.get("NODE_ENV") === "test"
     )
       return;
+    const intervalMs = Number(
+      this.config.get("APPLICATION_WORKER_INTERVAL_MS", "10000"),
+    );
     this.timer = setInterval(
       () =>
-        void this.tick().catch(() =>
-          this.logger.error("APPLICATION_WORKER_FAILED"),
+        void this.tick().catch((error) =>
+          this.logger.error(
+            "APPLICATION_WORKER_FAILED " + (error?.stack || error?.message || String(error)),
+          ),
         ),
-      10000,
+      Number.isFinite(intervalMs) && intervalMs >= 500 ? intervalMs : 10000,
     );
     this.timer.unref();
   }
@@ -199,30 +204,59 @@ export class ApplicationWorkflow
             "waitlisted",
             "Nghề phù hợp đã được xác định; chưa còn chỗ đủ thời gian chuẩn bị.",
           );
-        const choice = await this.agents.coordinate(
-          round.ownerId,
-          app.id,
-          app.revision,
-          matchedRole,
-          slots,
-          app.processingAttempt,
+        const choice = await this.agents
+          .coordinate(
+            round.ownerId,
+            app.id,
+            app.revision,
+            matchedRole,
+            slots,
+            app.processingAttempt,
+          )
+          .catch((error) => {
+            // Agent điều phối lỗi không được làm mất lịch: chính sách lịch là khung sớm nhất.
+            this.logger.warn(
+              "INTERVIEW_COORDINATOR_FALLBACK " +
+                (error?.message ? String(error.message) : String(error)),
+            );
+            return { slotId: null, reason: "coordinator-unavailable" };
+          });
+        // Chính sách: luôn nhận khung sớm nhất còn chỗ. Agent chỉ xác nhận lại lựa chọn,
+        // vì vậy nếu Agent chọn khung muộn hơn, máy chủ vẫn dùng khung sớm nhất.
+        const earliest = slots[0];
+        const agentPick = slots.find(
+          (slot) => slot.id.toLowerCase() === (choice.slotId ?? "").toLowerCase(),
         );
-        if (
-          !choice.slotId ||
-          !(
-            await this.bookings.reserve(
-              round.ownerId,
-              app.id,
-              choice.slotId,
-              lease,
-            )
-          ).booked
-        )
+        const candidates = [
+          earliest,
+          ...slots.filter((slot) => slot.id !== earliest.id),
+        ];
+        let bookedSlot: typeof earliest | null = null;
+        for (const candidate of candidates) {
+          const reserved = await this.bookings.reserve(
+            round.ownerId,
+            app.id,
+            candidate.id,
+            lease,
+          );
+          if (reserved.booked) {
+            bookedSlot = candidate;
+            break;
+          }
+        }
+        if (!bookedSlot)
           return await this.finish(
             app.id,
             lease,
             "waitlisted",
             "Khung giờ vừa hết chỗ hoặc không còn hợp lệ. Hồ sơ được đưa vào danh sách chờ.",
+          );
+        if (agentPick && agentPick.id !== bookedSlot.id)
+          await this.apps.event(
+            this.db.manager,
+            app.id,
+            "coordinated",
+            `Agent đề xuất ${new Date(agentPick.startsAt).toISOString()}; hệ thống giữ khung sớm nhất ${new Date(bookedSlot.startsAt).toISOString()}.`,
           );
         return 1;
       } catch (error) {
@@ -235,7 +269,8 @@ export class ApplicationWorkflow
           : aiCode === "AI_EVALUATION_FAILED" ? "APPLICATION_PROCESSING_FAILED" : aiCode;
         const retryable = error instanceof AiProviderTimeoutError ||
           isRetryableAiError(error) || sqlTransient ||
-          agentError?.retryable || agentError?.code === "AGENT_RUN_EXPIRED";
+          agentError?.retryable || agentError?.code === "AGENT_RUN_EXPIRED" ||
+          aiCode === "AI_EVALUATION_FAILED" || aiCode === "AI_INVALID_RESPONSE" || aiCode === "AI_PROVIDER_TIMEOUT";
         if (retryable && app.workerAttempts < maxWorkerAttempts) {
           const backoffSeconds = 30 * 2 ** (app.workerAttempts - 1) + randomInt(0, 11);
           await this.db.query(

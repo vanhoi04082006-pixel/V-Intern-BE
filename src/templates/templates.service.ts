@@ -308,7 +308,14 @@ export class TemplatesService {
     const [run]: Array<{ snapshotJson: string; templateVersion: number; code: string }> = await this.db.query("SELECT r.snapshotJson,r.templateVersion,t.code FROM assignments a JOIN template_runs r ON r.projectId=a.projectId AND r.sessionId=a.sessionId JOIN project_templates t ON t.id=r.templateId WHERE a.internId=@0 AND a.projectId=@1 AND a.status IN ('active','completed')", [actor, projectId]);
     if (!run) throw new NotFoundException('Không tìm thấy gói bài của bạn.');
     const definition = publicTemplateDefinition(JSON.parse(run.snapshotJson) as CreateTemplateDto);
-    return { templateCode: run.code, templateVersion: run.templateVersion, learningPackage: definition.learningPackage ?? null };
+    // Đề bài đầy đủ của dự án: mục tiêu, phạm vi, yêu cầu, kiến trúc, kết quả mong đợi,
+    // kế hoạch sprint và tiêu chí bàn giao — sinh viên phải đọc được ngay trong dự án.
+    return {
+      templateCode: run.code,
+      templateVersion: run.templateVersion,
+      learningPackage: definition.learningPackage ?? null,
+      definition,
+    };
   }
   async projectAssessment(projectId: string, actor: string) {
     await this.revisions.authorizeAssessment(actor, 'read');

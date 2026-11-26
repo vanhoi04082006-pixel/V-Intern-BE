@@ -1,6 +1,6 @@
 import type { ConfigService } from '@nestjs/config';
 import type { DataSource } from 'typeorm';
-import { AiProviderUnavailableError, isRetryableAiError } from './ai-errors';
+import { AiProviderUnavailableError, AiGatewayBudgetError, AiProviderTimeoutError, AiInvalidResponseError, isRetryableAiError } from './ai-errors';
 import type { AiProvider, AiStructuredRequest, AiTokenUsage } from './ai-provider.interface';
 import { GeminiProvider } from './providers/gemini.provider';
 import { ShopAiKeyProvider } from './providers/shopaikey.provider';
@@ -48,7 +48,15 @@ export class ShopAiKeyRouter {
     if (!isShopAiKeyRoute(route)) throw new AiProviderUnavailableError();
     const selected = this.routes[route];
     const primary = shopAiKeyProfiles[selected.primary];
-    const fallback = allowFallback && selected.fallback ? shopAiKeyProfiles[selected.fallback] : null;
+    let fallback = allowFallback && selected.fallback ? shopAiKeyProfiles[selected.fallback] : null;
+    // Universal fallback: if no configured fallback, switch to a compatible model on error.
+    if (!fallback && allowFallback) {
+      const fallbackName =
+        primary.capability === 'text'
+          ? (selected.primary === 'fast' ? 'interactive' : 'fast')
+          : (selected.primary === 'analysis' ? 'interactive' : null);
+      if (fallbackName) fallback = shopAiKeyProfiles[fallbackName as keyof typeof shopAiKeyProfiles];
+    }
     if (Boolean(request.document) !== (primary.capability === 'pdf')) throw new AiProviderUnavailableError();
     const minimumTimeoutMs = route === 'interview-coordinator' ? 30_000 : 0;
     return {
@@ -88,7 +96,9 @@ export class ShopAiKeyRouter {
           return { ...await invoke(primary), requestedModel: primary.model, fallbackUsed: false, estimatedMicrocredits: cost };
         } catch (error) {
           signal?.throwIfAborted();
-          if (!fallback || !isRetryableAiError(error)) throw error;
+          if (!fallback) throw error;
+          if (error instanceof AiGatewayBudgetError || error instanceof AiProviderUnavailableError) throw error;
+          if (!isRetryableAiError(error) && !(error instanceof AiProviderTimeoutError) && !(error instanceof AiInvalidResponseError)) throw error;
           return { ...await invoke(fallback), requestedModel: primary.model, fallbackUsed: true, estimatedMicrocredits: cost };
         }
       },

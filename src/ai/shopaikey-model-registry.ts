@@ -5,7 +5,7 @@ import { z } from 'zod';
 // These numbers also express microcredits per token in the application ledger.
 export const shopAiKeyProfiles = {
   fast: { model: 'gpt-4.1-nano', capability: 'text', input: 0.30, output: 1.20, timeoutMs: 15000, outputTokens: 6000 },
-  interactive: { model: 'gpt-4.1-mini', capability: 'text', input: 1.20, output: 4.80, timeoutMs: 30000, outputTokens: 8000 },
+  interactive: { model: 'gpt-4.1-mini', capability: 'text', input: 1.20, output: 4.80, timeoutMs: 45000, outputTokens: 8000 },
   analysis: { model: 'gpt-5-mini', capability: 'reasoning', input: 0.75, output: 6, timeoutMs: 60000, outputTokens: 12000 },
   document: { model: 'gemini-3-flash-preview', capability: 'pdf', input: 3.204, output: 19.224, timeoutMs: 45000, outputTokens: 4096 },
 } as const;
