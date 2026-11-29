@@ -25,6 +25,15 @@ const suite = {
   command: ["node", "/runner/launch.mjs"],
   checks,
 };
+// Controlled fixtures only: identify daemon startup/cleanup delays without
+// printing source archives, protected checks or environment credentials.
+const execute = async (args, options) => {
+  const started = Date.now();
+  try { return await docker(args, options); }
+  finally {
+    console.log(JSON.stringify({ dockerOperation: args[0], detached: args.includes('--detach'), elapsedMs: Date.now() - started }));
+  }
+};
 const root = await realpath(tmpdir()),
   temporary = await mkdtemp(path.join(root, "vintern-smoke-"));
 try {
@@ -49,7 +58,7 @@ try {
     ]);
     assert.equal(archive.status, 0);
     const bytes = await readFile(archivePath);
-    const result = await runGrade({}, suite, docker, async () => bytes);
+    const result = await runGrade({}, suite, execute, async () => bytes);
     if (!broken)
       assert.equal(result.passed, checks.length, JSON.stringify(result));
     else
@@ -67,7 +76,7 @@ try {
     await writeFile(path.join(temporary, 'server.mjs'), source);
     const archivePath = path.join(temporary, 'api-fixture.tar.gz');
     assert.equal(spawnSync('tar', ['-czf', archivePath, '-C', temporary, './server.mjs']).status, 0);
-    const result = await runGrade({}, apiSuite, docker, async () => readFile(archivePath));
+    const result = await runGrade({}, apiSuite, execute, async () => readFile(archivePath));
     assert.equal(result.passed, variant === 'valid' ? 4 : 3, JSON.stringify(result));
     assert.equal(result.failed, variant === 'valid' ? 0 : 1, JSON.stringify(result));
     console.log(JSON.stringify({ fixture: `tasks-api-${variant}`, ...result }));
