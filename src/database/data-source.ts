@@ -2,6 +2,7 @@ import { CreateApplications1763241600000 } from './migrations/1763241600000-Crea
 import { CvScreeningAndOrientation1793232100000 } from './migrations/1793232100000-CvScreeningAndOrientation';
 import { TrackCvWorkerRecovery1793232200000 } from './migrations/1793232200000-TrackCvWorkerRecovery';
 import { RelaxSlotPreparation1793232300000 } from './migrations/1793232300000-RelaxSlotPreparation';
+import { ReturnAiRejectedSubmissions1793232400000 } from './migrations/1793232400000-ReturnAiRejectedSubmissions';
 import { CreateInterviewAdmissions1763328000000 } from './migrations/1763328000000-CreateInterviewAdmissions';
 import { TrackGithubInvitations1763414400000 } from './migrations/1763414400000-TrackGithubInvitations';
 import { SeparateGithubInvitationRequests1763457600000 } from './migrations/1763457600000-SeparateGithubInvitationRequests';
@@ -121,5 +122,6 @@ export default new DataSource({
     CvScreeningAndOrientation1793232100000,
     TrackCvWorkerRecovery1793232200000,
     RelaxSlotPreparation1793232300000,
+    ReturnAiRejectedSubmissions1793232400000,
   ],
 });

@@ -44,4 +44,6 @@ Sửa yêu cầu có thể làm đổi spec hash gửi runner. Bộ test seal th
 
 Prompt `sprint-plan-v4` nhận cả tài liệu triển khai, kiến trúc, stack và quy tắc nghiệp vụ công khai của mẫu để viết hướng dẫn cụ thể; không nhận bộ đánh giá riêng. `documentation` của task được kiểm tra kiểu văn bản, giới hạn 12.000 ký tự và lưu trong snapshot khi confirm. Nháp cũ thiếu trường này vẫn dùng tài liệu mẫu làm fallback; không sửa lại spec đã xuất bản. Giảng viên xem hướng dẫn và đầu ra trong bản nháp/lịch sử trước khi chốt. Nội dung AI vẫn phải được giảng viên đối chiếu với hợp đồng dự án trước khi xuất bản hoặc seal suite.
 
+Khi AI có bằng chứng yêu cầu chỉnh sửa (`needs_changes`), backend chuyển bài nộp sang `ai_rework` và task từ `review` về `doing` trong cùng transaction, ghi lịch sử/audit và gửi lý do. Đây không phải điểm cuối của giảng viên: `score`, `reviewerId`, `reviewedAt` vẫn null. Lỗi provider/runner hoặc `inconclusive` giữ bài đã nộp để kiểm tra lại. Bài AI đề xuất đạt vẫn chờ giảng viên; chỉ giảng viên duyệt mới Done. Migration `1793232400000` bổ sung trạng thái này mà giữ ràng buộc điểm/người chấm của `approved`/`rework`; rollback bị chặn nếu còn `ai_rework`, không xóa hoặc biến đổi lịch sử để rollback.
+
 Nguồn: [ai-generation](../../src/ai-generation), [task spec](../../src/tasks), [template](project-blueprints.md), [task workflow](sprint-task-core.md).
