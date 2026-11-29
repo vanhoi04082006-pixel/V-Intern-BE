@@ -72,6 +72,7 @@ export async function runGrade(
   const root = await realpath(tmpdir());
   const directory = await mkdtemp(path.join(root, "vintern-grade-"));
   const suffix = randomUUID(),
+    preflight = `vi-pre-${suffix}`,
     app = `vi-app-${suffix}`,
     tester = `vi-test-${suffix}`;
   let executionStarted = false;
@@ -83,6 +84,15 @@ export async function runGrade(
     await chmod(source, 0o444);
     // A loopback-only namespace has no bridge, host gateway or outbound route.
     executionStarted = true;
+    const deadline = Date.now() + 110000;
+    if (suite.command[0] === 'node' && suite.command[1] === '/runner/launch.mjs' && suite.command[2] === 'vite-verified') {
+      if (typeof suite.command[3] !== 'string') throw Error('Verified Vite requires a reviewed test entry');
+      await execute([
+        ...sandboxArgs(preflight, 'none', suite.runtimeImage),
+        '--mount', `type=bind,src=${source},dst=/submission/source.tar.gz,readonly`,
+        '--entrypoint', '/bin/sh', suite.runtimeImage, '/runner/verify-vite.sh', suite.command[3],
+      ], { timeout: 45000 });
+    }
     await execute(
       [
         ...sandboxArgs(app, "none", suite.runtimeImage),
@@ -104,7 +114,7 @@ export async function runGrade(
       ],
       {
         input: JSON.stringify({ checks: suite.checks }),
-        timeout: 85000,
+        timeout: Math.max(1, Math.min(85000, deadline - Date.now())),
       },
     );
     const report = JSON.parse(output);
@@ -121,7 +131,7 @@ export async function runGrade(
     // Fixed generated names only. Kill before removing files, including timeout/startup failure paths.
     try {
       if (executionStarted) {
-        await execute(["rm", "--force", tester, app], { timeout: 5000 }).catch(
+        await execute(["rm", "--force", tester, app, preflight], { timeout: 5000 }).catch(
           () => {},
         );
         const remaining = await execute(
@@ -130,7 +140,7 @@ export async function runGrade(
             "--all",
             "--quiet",
             "--filter",
-            `name=^/(vi-app-${suffix}|vi-test-${suffix})$`,
+            `name=^/(vi-pre-${suffix}|vi-app-${suffix}|vi-test-${suffix})$`,
           ],
           { timeout: 5000 },
         );

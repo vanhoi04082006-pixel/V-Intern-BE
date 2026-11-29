@@ -9,6 +9,22 @@ const suite = {
   command: ["node", "/runner/launch.mjs"],
   checks: [{ kind: "http" }, { kind: "browser" }],
 };
+test('verified Vite prerequisites finish in a separate sandbox before a fresh app and protected tester start', async () => {
+  const calls = [];
+  await runGrade({}, { ...suite, command: ['node', '/runner/launch.mjs', 'vite-verified', 'test/model.test.mjs'] }, async (args, options) => {
+    calls.push({ args, options });
+    return args.includes('--interactive') ? JSON.stringify({ results: [{ passed: true }, { passed: true }] }) : '';
+  }, async () => Buffer.from('archive'));
+  const preflight = calls.findIndex(c => c.args.includes('/runner/verify-vite.sh'));
+  const app = calls.findIndex(c => c.args.includes('--detach'));
+  const tester = calls.findIndex(c => c.args.includes('--interactive'));
+  assert.ok(preflight >= 0 && preflight < app && app < tester, 'No app/tester can race the preflight prerequisites');
+  assert.ok(!calls[preflight].args.includes('--detach'));
+  assert.equal(calls[preflight].args[calls[preflight].args.indexOf('--network') + 1], 'none');
+  assert.ok(!calls[preflight].options.input);
+  const removed = calls.find(c => c.args[0] === 'rm').args;
+  assert.ok(removed.some(arg => arg.startsWith('vi-pre-')), 'Preflight must be included in cleanup');
+});
 test('archive remains readable by the sandbox UID under service umask 0077', async () => {
   const prior = process.umask(0o077);
   try {
