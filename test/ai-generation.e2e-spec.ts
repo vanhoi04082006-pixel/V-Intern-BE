@@ -82,6 +82,45 @@ let dataSource: DataSource;
 let testProvider: ScriptableTestAiProvider;
 const RUN = Date.now().toString(36);
 
+/** Minimal valid template that pins documentation + rubric for published task specs. */
+function templateDefinition(code: string) {
+  return {
+    code,
+    name: `E2E Generation ${code}`,
+    description: 'Template used to prove reviewed AI plans publish against a pinned revision.',
+    difficulty: 'intermediate',
+    category: 'web',
+    slug: 'e2e-generation', estimatedDurationDays: 14, recommendedTeamSize: 2,
+    businessRules: ['Server validates every published plan before writing tasks.'],
+    architecture: { overview: 'React client, NestJS API and SQL Server storage.', entities: ['Task'], apiSuggestions: ['POST /tasks'], frontendPages: ['/tasks'] },
+    milestones: [{ title: 'Foundation demo', day: 14, taskKeys: ['api'], acceptance: 'Published tasks are visible to assigned interns.' }],
+    expectedOutcome: 'A published sprint plan with documented task specs.',
+    techStack: ['React', 'NestJS', 'SQL Server'],
+    roles: ['frontend', 'backend'],
+    roleDetails: [
+      { code: 'frontend', title: 'Frontend Developer', countMin: 1, countMax: 1, requiredSkills: ['React', 'REST'] },
+      { code: 'backend', title: 'Backend Developer', countMin: 1, countMax: 1, requiredSkills: ['NestJS', 'SQL'] },
+    ],
+    modules: ['Auth', 'Tasks'],
+    objectives: { business: 'Deliver a working task board', learning: ['Full-stack delivery'], product: ['Working board'] },
+    scopeIn: ['Web board'], scopeOut: ['Mobile app'],
+    functionalRequirements: ['Authentication', 'Task board'],
+    nonFunctionalRequirements: ['p95 list under 300ms'],
+    sprints: [
+      {
+        name: 'Foundation', goal: 'Setup and auth', durationDays: 14,
+        tasks: [{ key: 'api', dependsOn: [] as string[], estimatedHours: 12, complexity: 'medium', priority: 'high', recommendedOrder: 1, skillTags: ['REST', 'auth'], title: 'Auth API', requirements: 'JWT login with refresh cookies', dod: ['Login works'], role: 'backend', storyPoints: 5 }],
+      },
+    ],
+    dod: ['Main flows work', 'Demo succeeds'],
+    rubricVersion: 'task-review-v1',
+    scenarios: ['E2E happy path'],
+    documentation: 'Template documentation shown on every published task spec.',
+    expectedOutputs: { deliverables: ['Task board frontend', 'Task API'], artifacts: ['Demo video'] },
+    acceptance: { definitionOfDone: ['DoD item one'], qualityGates: ['No blocker defects'] },
+  };
+}
+
 beforeAll(async () => {
   if (!DB_NAME) {
     throw new Error('[E2E BLOCKED] E2E_DB_NAME is not set. Point it at a DISPOSABLE database.');
@@ -137,6 +176,8 @@ beforeAll(async () => {
     { email: `e2e-gen-b-${RUN}@vintern.test`, username: `e2e-gen-b-${RUN}`, roleId: instructorRole.id },
     { email: `e2e-gen-fe-${RUN}@vintern.test`, username: `e2e-gen-fe-${RUN}`, roleId: internRole.id },
     { email: `e2e-gen-be-${RUN}@vintern.test`, username: `e2e-gen-be-${RUN}`, roleId: internRole.id },
+    { email: `e2e-gen-tfe-${RUN}@vintern.test`, username: `e2e-gen-tfe-${RUN}`, roleId: internRole.id },
+    { email: `e2e-gen-tbe-${RUN}@vintern.test`, username: `e2e-gen-tbe-${RUN}`, roleId: internRole.id },
   ];
   for (const spec of specs) {
     const existing = await users.findOne({ where: { email: spec.email } });
@@ -152,6 +193,8 @@ beforeAll(async () => {
   }
   await ensureRecruitedProfile(dataSource, await userIdByEmail(dataSource, `e2e-gen-fe-${RUN}@vintern.test`));
   await ensureRecruitedProfile(dataSource, await userIdByEmail(dataSource, `e2e-gen-be-${RUN}@vintern.test`), 'backend');
+  await ensureRecruitedProfile(dataSource, await userIdByEmail(dataSource, `e2e-gen-tfe-${RUN}@vintern.test`));
+  await ensureRecruitedProfile(dataSource, await userIdByEmail(dataSource, `e2e-gen-tbe-${RUN}@vintern.test`), 'backend');
 }, 180_000);
 
 afterAll(async () => {
@@ -179,12 +222,16 @@ describe('AI sprint/task generation', () => {
   let projectA: string;
   let feId: string;
   let beId: string;
+  let tfeId: string;
+  let tbeId: string;
 
   beforeAll(async () => {
     instructorA = await login(`e2e-gen-a-${RUN}@vintern.test`);
     instructorB = await login(`e2e-gen-b-${RUN}@vintern.test`);
     feId = await userIdByEmail(dataSource, `e2e-gen-fe-${RUN}@vintern.test`);
     beId = await userIdByEmail(dataSource, `e2e-gen-be-${RUN}@vintern.test`);
+    tfeId = await userIdByEmail(dataSource, `e2e-gen-tfe-${RUN}@vintern.test`);
+    tbeId = await userIdByEmail(dataSource, `e2e-gen-tbe-${RUN}@vintern.test`);
     const session = await request(apiBase()).post('/api/v1/sessions').set('Authorization', `Bearer ${instructorA}`).send({
       code: `E2E-GEN-SS-${RUN}`, name: 'Generation session', description: 'ai generation fixture',
       startDate: '2026-11-01T00:00:00.000Z', endDate: '2026-12-31T00:00:00.000Z',
@@ -307,4 +354,89 @@ describe('AI sprint/task generation', () => {
     const board = await request(apiBase()).get('/api/v1/sprints').set('Authorization', `Bearer ${instructorA}`);
     expect(board.body.meta.total).toBe(1);
   });
+
+  it('publishes a reviewed draft for a template session against its pinned revision', async () => {
+    const template = await request(apiBase()).post('/api/v1/project-templates').set('Authorization', `Bearer ${instructorA}`)
+      .send(templateDefinition(`E2E-GEN-TPL-${RUN}`));
+    expect(template.status).toBe(201);
+    expect(template.body.version).toBe(1);
+
+    const started = await request(apiBase()).post(`/api/v1/project-templates/${template.body.id}/start`).set('Authorization', `Bearer ${instructorA}`).send({
+      name: `Template generation session ${RUN}`, startDate: '2026-11-01T00:00:00.000Z', endDate: '2026-12-31T00:00:00.000Z', requestId: randomUUID(),
+    });
+    expect(started.status).toBe(201);
+    expect(started.body.templateVersion).toBe(1);
+    const projectId: string = started.body.projectId;
+    const sessionId: string = started.body.sessionId;
+
+    for (const [internId, role] of [[tfeId, 'frontend'], [tbeId, 'backend']] as const) {
+      const assigned = await request(apiBase()).post('/api/v1/assignments').set('Authorization', `Bearer ${instructorA}`).send({
+        internId, projectId, sessionId, role,
+      });
+      expect(assigned.status).toBe(201);
+    }
+    // Template runs start as `upcoming`; publishing a plan requires a started session.
+    // Start auto-triggers one persisted AI plan in the background, so script that
+    // call plus the reviewed draft and wait for the auto plan before drafting.
+    const planResponse = () => ({
+      sprints: [{
+        name: 'Published Sprint', goal: 'Ship the task board',
+        startDate: '2026-11-01T00:00:00.000Z', endDate: '2026-11-14T00:00:00.000Z',
+        tasks: [
+          { key: 'ui', title: 'Task board UI', description: 'Render the task board', priority: 'high', storyPoints: 3, dueDate: '2026-11-05T00:00:00.000Z', suggestedRole: 'frontend', assigneeId: tfeId, acceptanceCriteria: ['Board renders every column'] },
+          { key: 'api', title: 'Task API', description: 'Serve tasks to the board', priority: 'high', storyPoints: 5, dueDate: '2026-11-06T00:00:00.000Z', suggestedRole: 'backend', assigneeId: tbeId, acceptanceCriteria: ['API returns the assigned tasks'] },
+        ],
+      }],
+    });
+    testProvider.script([{ respond: planResponse() }, { respond: planResponse() }]);
+    const activated = await request(apiBase()).patch(`/api/v1/sessions/${sessionId}`).set('Authorization', `Bearer ${instructorA}`).send({ status: 'active' });
+    expect(activated.status).toBe(200);
+    expect(activated.body.status).toBe('active');
+    let autoPlans: Array<{ status: string; errorJson: string | null }> = [];
+    for (let attempt = 0; attempt < 100; attempt++) {
+      autoPlans = await dataSource.query('SELECT status, errorJson FROM ai_generation_batches WHERE sessionId=@0 ORDER BY createdAt DESC', [sessionId]);
+      if (autoPlans.length > 0 && autoPlans[0].status !== 'generating') break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect(autoPlans[0]?.status).toBe('ready');
+
+    const drafted = await request(apiBase()).post('/api/v1/ai-generations/sprint-plan/draft').set('Authorization', `Bearer ${instructorA}`).send({
+      projectId, sessionId, sprintCount: 1,
+    });
+    expect(drafted.status).toBe(201);
+    expect(drafted.body.templateVersion).toBe(1);
+    const draft = drafted.body.draft as Record<string, unknown>;
+
+    const missingVersion = await request(apiBase()).post('/api/v1/ai-generations/sprint-plan/confirm').set('Authorization', `Bearer ${instructorA}`).send({
+      projectId, sessionId, draft, requestId: randomUUID(),
+    });
+    expect(missingVersion.status).toBe(409);
+    expect(missingVersion.body.code).toBe('PLAN_REQUIRED');
+
+    const staleVersion = await request(apiBase()).post('/api/v1/ai-generations/sprint-plan/confirm').set('Authorization', `Bearer ${instructorA}`).send({
+      projectId, sessionId, draft, requestId: randomUUID(), templateVersion: 2,
+    });
+    expect(staleVersion.status).toBe(409);
+    expect(staleVersion.body.code).toBe('PLAN_STALE');
+
+    const published = await request(apiBase()).post('/api/v1/ai-generations/sprint-plan/confirm').set('Authorization', `Bearer ${instructorA}`).send({
+      projectId, sessionId, draft, requestId: randomUUID(), templateVersion: 1,
+    });
+    expect(published.status).toBe(201);
+    expect(published.body.sprintCount).toBe(1);
+    expect(published.body.taskCount).toBe(2);
+
+    const specs = await dataSource.query('SELECT taskId, specJson FROM task_specs WHERE taskId IN (@0, @1)', published.body.taskIds);
+    const uiSpec = specs.map((row: { taskId: string; specJson: string }) => ({ taskId: row.taskId.toLowerCase(), spec: JSON.parse(row.specJson) as Record<string, unknown> }))
+      .find((row: { spec: Record<string, unknown> }) => row.spec.planKey === 'ui');
+    expect(uiSpec?.spec).toMatchObject({ documentation: 'Template documentation shown on every published task spec.', rubricVersion: 'task-review-v1', planKey: 'ui' });
+
+    const internToken = await login(`e2e-gen-tfe-${RUN}@vintern.test`);
+    const internBoard = await request(apiBase()).get(`/api/v1/intern/me/sprints/${published.body.sprintIds[0]}/board?page=1&pageSize=50`).set('Authorization', `Bearer ${internToken}`);
+    expect(internBoard.status).toBe(200);
+    const internTasks = (internBoard.body.columns as Array<{ tasks: Array<{ title: string; assigneeId: string | null }> }>)
+      .flatMap((column) => column.tasks);
+    expect(internTasks).toHaveLength(1);
+    expect(internTasks[0]).toMatchObject({ title: 'Task board UI' });
+  }, 60_000);
 });
