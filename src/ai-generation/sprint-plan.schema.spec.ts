@@ -71,6 +71,15 @@ describe('validateSprintPlan', () => {
     const many = Array.from({ length: 31 }, (_, i) => ({ title: `T${i}` }));
     expect(() => validateSprintPlan({ sprints: [sprint({ tasks: many })] })).toThrow(/task/i);
   });
+  it('rejects sprints and task deadlines outside the session window before publish', () => {
+    const window = { start: '2026-11-01T00:00:00.000Z', end: '2026-11-20T00:00:00.000Z' };
+    expect(validateSprintPlan({ sprints: [sprint()] }, undefined, window).sprints).toHaveLength(1);
+    expect(() => validateSprintPlan({ sprints: [sprint({ endDate: '2026-11-21T00:00:00.000Z' })] }, undefined, window))
+      .toThrow(/session window/i);
+    expect(() => validateSprintPlan(
+      { sprints: [sprint({ tasks: [{ title: 'Late', dueDate: '2026-11-15T00:00:00.000Z' }] })] }, undefined, window,
+    )).toThrow(/inside its sprint/i);
+  });
   it('ignores unknown AI-invented fields instead of persisting them', () => {
     const plan = validateSprintPlan({ sprints: [sprint({ approved: true, score: 95 })] });
     expect(plan.sprints[0]).not.toHaveProperty('approved');

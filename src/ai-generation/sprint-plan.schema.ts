@@ -222,7 +222,11 @@ function descriptiveSprintName(name: string, index: number, goal: string | null,
   return (basis ? `Sprint ${index + 1} · ${basis}` : `Sprint ${index + 1}`).slice(0, MAX_NAME);
 }
 
-export function validateSprintPlan(raw: unknown, expectedSprintCount?: number): SprintPlan {
+export function validateSprintPlan(
+  raw: unknown,
+  expectedSprintCount?: number,
+  window?: { start: Date | string | number; end: Date | string | number },
+): SprintPlan {
   const v = record(raw, 'plan');
   if (!Array.isArray(v.sprints)) fail('plan.sprints must be an array');
   if (v.sprints.length === 0) fail('plan must contain at least one sprint');
@@ -238,5 +242,22 @@ export function validateSprintPlan(raw: unknown, expectedSprintCount?: number): 
     if (new Set(plan.milestones.map(m => m.key)).size !== plan.milestones.length) fail('milestone keys must be unique');
   }
   validateGraph(plan);
+  if (window) {
+    // Publish re-checks these bounds; validating the draft against the real
+    // session window lets the bounded schema-repair call fix dates before the
+    // instructor ever sees an unpublishable plan.
+    const start = new Date(window.start).getTime(), end = new Date(window.end).getTime();
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) fail('session window is invalid');
+    plan.sprints.forEach((sprint, index) => {
+      if (Date.parse(sprint.startDate) < start || Date.parse(sprint.endDate) > end) {
+        fail(`sprints[${index}] dates must stay inside the session window`);
+      }
+      sprint.tasks.forEach((task, taskIndex) => {
+        if (task.dueDate && (Date.parse(task.dueDate) < Date.parse(sprint.startDate) || Date.parse(task.dueDate) > Date.parse(sprint.endDate))) {
+          fail(`sprints[${index}].tasks[${taskIndex}] due date must stay inside its sprint`);
+        }
+      });
+    });
+  }
   return plan;
 }

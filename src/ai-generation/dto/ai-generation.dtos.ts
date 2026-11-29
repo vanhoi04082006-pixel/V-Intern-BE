@@ -44,6 +44,12 @@ export class ConfirmSprintPlanDto {
   @IsOptional()
   @IsUUID('4')
   planId?: string;
+
+  @ApiPropertyOptional({ minimum: 1, description: 'Template revision the reviewed draft was generated from' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  templateVersion?: number;
 }
 
 export class GeneratePlanDto {

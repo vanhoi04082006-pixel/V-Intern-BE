@@ -227,7 +227,9 @@ export class AiGenerationService {
       startDate: input.startDate,
       actorId: ctx.actorId,
     });
-    return { draft: data, warnings, run };
+    // The instructor UI echoes this back on confirm so a reviewed draft can be
+    // published against the exact template revision it was generated from.
+    return { draft: data, warnings, run, templateVersion: snapshot?.version ?? null };
   }
 
   /** Template snapshot context for the prompt (tolerant: non-template projects proceed without). */
@@ -296,7 +298,7 @@ export class AiGenerationService {
             startDate: opts.startDate ?? session.startDate,
           },
           schemaName: 'sprint-plan',
-          validate: raw => validateSprintPlan(raw, opts.sprintCount),
+          validate: raw => validateSprintPlan(raw, opts.sprintCount, { start: session.startDate, end: session.endDate }),
           modelOptions: { temperature: 0.2, maxOutputTokens: 12000 },
         },
       });
@@ -339,7 +341,7 @@ export class AiGenerationService {
   }
 
   async confirm(
-    input: { projectId: string; sessionId: string; draft: Record<string, unknown>; requestId: string; planId?: string },
+    input: { projectId: string; sessionId: string; draft: Record<string, unknown>; requestId: string; planId?: string; templateVersion?: number },
     ctx: ActorContext,
   ) {
     const o = await this.ownership(ctx.actorId);
@@ -398,11 +400,18 @@ export class AiGenerationService {
       const snapshots: Array<{ snapshotJson: string; templateVersion: number }> = await em.query(
         'SELECT snapshotJson, templateVersion FROM template_runs WHERE projectId = @0 AND sessionId = @1', [project.id, session.id],
       );
-      if (snapshots.length && !stored) {
-        throw new ConflictException({ code: 'PLAN_REQUIRED', message: 'Review the stored AI plan before publishing this template session.' });
-      }
-      if (stored && snapshots.length && stored.templateVersion !== snapshots[0].templateVersion) {
-        throw new ConflictException({ code: 'PLAN_STALE', message: 'The plan no longer matches the pinned template version.' });
+      const pinnedTemplateVersion = snapshots.length ? Number(snapshots[0].templateVersion) : null;
+      if (pinnedTemplateVersion !== null) {
+        // Template sessions publish a plan pinned to a template revision: either
+        // the stored plan row or the revision the reviewed draft was generated
+        // from. A draft without that revision is stale by contract.
+        const planTemplateVersion = stored ? stored.templateVersion : (input.templateVersion ?? null);
+        if (planTemplateVersion === null || planTemplateVersion === undefined) {
+          throw new ConflictException({ code: 'PLAN_REQUIRED', message: 'Generate a plan from the current template revision before publishing this session.' });
+        }
+        if (Number(planTemplateVersion) !== pinnedTemplateVersion) {
+          throw new ConflictException({ code: 'PLAN_STALE', message: 'The plan no longer matches the pinned template version. Generate a fresh draft and review it again.' });
+        }
       }
       const definition = snapshots.length ? JSON.parse(snapshots[0].snapshotJson) as Record<string, unknown> : null;
       const defaultCriteria = Array.isArray(definition?.dod) ? definition.dod.filter((v): v is string => typeof v === 'string' && v.trim().length > 0) : [];
@@ -522,6 +531,7 @@ export class AiGenerationService {
         // This row records the PUBLISH of a reviewed plan (idempotency anchor),
         // not a draft generation — plan lifecycle rows carry draftJson.
         status: 'confirmed',
+        templateVersion: pinnedTemplateVersion,
       }));
       await em.insert(AuditLog, {
       actorId: ctx.actorId ?? null,
@@ -663,7 +673,7 @@ export class AiGenerationService {
       const response = err instanceof ServiceUnavailableException ? err.getResponse() : null;
       const code = response && typeof response === 'object' && 'code' in response ? String(response.code) : aiErrorCode(err);
       failure = { code, message: 'The AI sprint planner could not finish. Retry without creating duplicate delivery work.' };
-      this.logger.warn(`AI plan generation failed for session ${session.id}: ${code}`);
+      this.logger.warn(`AI plan generation failed for session ${session.id}: ${code} (${err instanceof Error ? err.message : String(err)})`);
     }
     // A timeout/stale recovery or a session change may have overtaken this
     // detached call. Re-read under the same session lock as reservation/publish;
