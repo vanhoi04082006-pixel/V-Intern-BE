@@ -37,7 +37,7 @@ import { NotificationPreference } from '../notifications/entities/notification-p
 import { generatePlanWithRepair } from './plan-repair';
 import { SessionMilestone } from '../sessions/entities/session-milestone.entity';
 
-const PROMPT_VERSION = 'sprint-plan-v3';
+const PROMPT_VERSION = 'sprint-plan-v4';
 const SPRINT_CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 export interface MemberContext {
@@ -62,7 +62,7 @@ function buildSystemPrompt(): string {
   return [
     'You plan internship sprints and tasks for a student software team.',
     'Rules:',
-    '1. Output ONLY a JSON object with sprints and milestones arrays. Sprint: {code?,name,goal,startDate,endDate,tasks}. Task: {key,title,description,priority,storyPoints,dueDate,suggestedRole,assigneeId,acceptanceCriteria,expectedOutput,estimatedHours,skillTags,complexity,dependsOn,parentKey?}. Milestone: {key,title,dueDate,taskKeys}.',
+    '1. Output ONLY a JSON object with sprints and milestones arrays. Sprint: {code?,name,goal,startDate,endDate,tasks}. Task: {key,title,description,documentation,priority,storyPoints,dueDate,suggestedRole,assigneeId,acceptanceCriteria,expectedOutput,estimatedHours,skillTags,complexity,dependsOn,parentKey?}. Milestone: {key,title,dueDate,taskKeys}.',
     '2. Assign each task to the member whose project role and interview strengths fit best.',
     '   NEVER assign backend/database work to a frontend-only member when a backend member exists, and vice versa.',
     '3. Put assigneeId ONLY from the provided member list (exact UUIDs). Use suggestedRole from the slot roles when unsure of the person.',
@@ -76,6 +76,7 @@ function buildSystemPrompt(): string {
     '11. Include milestones:[{key,title,dueDate,taskKeys}] for reviewable product outcomes. All deadlines must fit the session; milestone deadlines follow the referenced tasks. Treat parent tasks as grouping, without duplicating implementation work.',
     '12. If exactSprintCount is true, output exactly sprintCount sprints. Regroup the blueprint tasks into that number of sprints, preserving prerequisites and essential outcomes. Keep each task description and completion check concise.',
     '13. Write every human-readable field (sprint name, goal, task title, description, acceptance criteria, expected output) in natural Vietnamese. Never leave placeholder names such as "Tên Sprint 1" or "Sprint name", and never mix other scripts into the text.',
+    '14. Every task must have its own documentation (Vietnamese plain text, at most 12000 characters): prerequisites and dependency outputs, numbered implementation steps, relevant files or API contracts supported by the blueprint, a concrete input/output example when applicable, how to run and test using only documented commands, expected deliverables and Git/PR submission instructions. Tie self-checks to that task acceptanceCriteria. Do not copy generic project documentation into every task, invent commands/endpoints/links absent from the blueprint, provide a complete solution, or expose private tests or evaluator instructions. If a command or contract is unspecified, explicitly ask the instructor to clarify that detail rather than inventing it.',
   ].join('\n');
 }
 
@@ -252,6 +253,10 @@ export class AiGenerationService {
       objectives: pick('objectives'),
       scope: { in: pick('scopeIn'), out: pick('scopeOut') },
       requirements: { functional: pick('functionalRequirements'), nonFunctional: pick('nonFunctionalRequirements') },
+      documentation: pick('documentation'),
+      architecture: pick('architecture'),
+      techStack: pick('techStack'),
+      businessRules: pick('businessRules'),
       roles: pick('roleDetails') ?? pick('roles'),
       blueprint: pick('sprints'),
       expectedOutputs: pick('expectedOutputs'),
@@ -496,7 +501,7 @@ export class AiGenerationService {
             role: pt.suggestedRole ?? members.find((m) => m.userId.toLowerCase() === pt.assigneeId?.toLowerCase())?.roleInProject ?? 'intern',
             dod: pt.acceptanceCriteria.length ? pt.acceptanceCriteria : defaultCriteria,
             rubricVersion: typeof definition?.rubricVersion === 'string' ? definition.rubricVersion : 'task-review-v1',
-            documentation: typeof definition?.documentation === 'string' ? definition.documentation : '',
+            documentation: pt.documentation ?? (typeof definition?.documentation === 'string' ? definition.documentation : ''),
             planKey: pt.key,
             expectedOutput: pt.expectedOutput,
             estimatedHours: pt.estimatedHours,

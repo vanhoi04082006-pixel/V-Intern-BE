@@ -46,6 +46,36 @@ describe('validateSprintPlan', () => {
     expect(plan.sprints[0].tasks[0]).toMatchObject({ acceptanceCriteria: ['Tests pass'] });
     expect(() => validateSprintPlan({ sprints: [sprint({ tasks: [{ title: 'Task', acceptanceCriteria: [42] }] })] })).toThrow(/criteria/i);
   });
+  it('retains each task guide independently of the project and other tasks', () => {
+    const plan = validateSprintPlan({ sprints: [sprint({ tasks: [
+      { key: 'api', title: 'API', documentation: '  1. Tạo GET /tasks.\n2. Kiểm tra 401 khi thiếu token.  ' },
+      { key: 'ui', title: 'UI', documentation: '1. Hiển thị danh sách từ API.\n2. Kiểm tra trạng thái rỗng.' },
+    ] })] });
+    expect(plan.sprints[0].tasks[0]).toMatchObject({
+      documentation: '1. Tạo GET /tasks.\n2. Kiểm tra 401 khi thiếu token.',
+    });
+    expect(plan.sprints[0].tasks[1]).toMatchObject({
+      documentation: '1. Hiển thị danh sách từ API.\n2. Kiểm tra trạng thái rỗng.',
+    });
+  });
+  it('accepts a task guide up to 12000 characters without truncating it', () => {
+    const documentation = 'a'.repeat(12000);
+    const plan = validateSprintPlan({ sprints: [sprint({ tasks: [{ title: 'Task', documentation }] })] });
+    expect(plan.sprints[0].tasks[0]).toHaveProperty('documentation');
+    expect((plan.sprints[0].tasks[0] as unknown as Record<string, unknown>).documentation).toHaveLength(12000);
+  });
+  it('rejects an oversized task guide before publication', () => {
+    expect(() => validateSprintPlan({ sprints: [sprint({ tasks: [{ title: 'Task', documentation: 'a'.repeat(12001) }] })] }))
+      .toThrow(/documentation.*12000/i);
+  });
+  it.each([42, ['Run tests'], { steps: ['Run tests'] }].map(documentation => ({ documentation })))('rejects a non-text task guide ($documentation)', ({ documentation }) => {
+    expect(() => validateSprintPlan({ sprints: [sprint({ tasks: [{ title: 'Task', documentation }] })] }))
+      .toThrow(/documentation.*string/i);
+  });
+  it('still accepts legacy task drafts without their own guide', () => {
+    const plan = validateSprintPlan({ sprints: [sprint()] });
+    expect(plan.sprints[0].tasks[0]).toMatchObject({ title: 'Setup repo', description: 'Init monorepo' });
+  });
   it('accepts a well-formed plan and normalizes it', () => {
     const plan = validateSprintPlan({ sprints: [sprint(), sprint({ name: 'Sprint 2' })] });
     expect(plan.sprints).toHaveLength(2);
