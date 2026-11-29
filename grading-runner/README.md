@@ -150,6 +150,8 @@ Lệnh cho ứng dụng native Node:
 
 Launcher chỉ nhận file thật trong /work, chặn traversal/symlink ra ngoài và cấp env test với PORT=3000, HOST=127.0.0.1. Nó chạy trong container, không trên host. Không cài package, chạy npm script tùy ý hoặc cấp SQL ngoài. Framework/dependency khác cần image và entry contract được duyệt.
 
+Profile `vite-verified` chạy `node --test` với một entry `.test.mjs|cjs|js` được operator chỉ định trong `/work`, rồi build Vite bằng config trong trusted image và phục vụ bản build qua preview. Cả hai bước có giới hạn 20 giây; thiếu entry, test lỗi hoặc build lỗi thì ứng dụng không được mở. Ví dụ command: `["node","/runner/launch.mjs","vite-verified","test/model.test.mjs"]`. Bài test do sinh viên viết chỉ là điều kiện đầu vào; các browser checks độc lập trong tester vẫn là bằng chứng nghiệm thu. Seal profile/image/checks cùng spec; không đổi digest của suite đang dùng. `test/docker-vite-verified-smoke.mjs` kiểm ba ca: hợp lệ, lỗi build, test sinh viên thất bại; hai ca lỗi không được tạo kết quả đạt.
+
 [suites/tasks-api.json](suites/tasks-api.json) kiểm tra /api/register và /api/tasks:
 
 | Nhóm | Điều được kiểm tra |
