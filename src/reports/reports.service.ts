@@ -55,7 +55,7 @@ export class ReportsService {
     const [project] = await this.db.query('SELECT name FROM projects WHERE id=@0',[input.projectId]);
     if (!project) throw new NotFoundException('Project not found.');
     const submissions = await this.db.query(`SELECT s.internId,COUNT(*) submissionCount,
-      SUM(CASE WHEN s.status='approved' THEN 1 ELSE 0 END) approvedCount,SUM(CASE WHEN s.status='rework' THEN 1 ELSE 0 END) reworkCount
+      SUM(CASE WHEN s.status='approved' THEN 1 ELSE 0 END) approvedCount,SUM(CASE WHEN s.status IN ('rework','ai_rework') THEN 1 ELSE 0 END) reworkCount
       FROM task_submissions s JOIN tasks t ON t.id=s.taskId LEFT JOIN sprints sp ON sp.id=t.sprintId
       WHERE t.projectId=@0 AND t.deletedAt IS NULL AND (@1 IS NULL OR sp.sessionId=@1)
       AND (@2 IS NULL OR s.submittedAt>=@2) AND (@3 IS NULL OR s.submittedAt<@3) AND (@4 IS NULL OR s.internId=@4) AND (@5 IS NULL OR t.sprintId=@5) GROUP BY s.internId`,[input.projectId,input.sessionId??null,input.from?new Date(input.from):null,input.to?new Date(input.to):null,input.studentId??null,input.sprintId??null]);

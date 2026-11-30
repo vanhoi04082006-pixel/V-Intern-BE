@@ -23,7 +23,7 @@ import { ParticipationLedger } from '../participation/participation-ledger.servi
 import { adjustedSubmissionScore } from '../participation/participation-policy';
 export interface Submission {
   id: string; taskId: string; internId: string; prUrl: string; summary: string;
-  status: 'submitted' | 'approved' | 'rework' | 'withdrawn'; score: number | null; rubricJson: string | null;
+  status: 'submitted' | 'approved' | 'rework' | 'withdrawn' | 'ai_rework'; score: number | null; rubricJson: string | null;
   rubricVersion: string; feedback: string | null; reviewerId: string | null;
   submittedAt: Date; reviewedAt: Date | null;
   baseScore?: number | null; latePenalty?: number | null; participationIncidentId?: string | null;

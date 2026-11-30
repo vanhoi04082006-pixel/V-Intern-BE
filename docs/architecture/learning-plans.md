@@ -25,6 +25,7 @@ Blueprint, thời gian phiên, đội hình, kết quả phỏng vấn đã có,
 | Assignee, priority, deadline | Ai làm, cần ưu tiên gì, khi nào bàn giao |
 | Acceptance criteria / DoD | Điều kiện kiểm tra để xác nhận hoàn thành |
 | Expected output | Sản phẩm/bằng chứng cần nộp |
+| `documentation` | Hướng dẫn riêng cho task: điều kiện bắt đầu, bước thực hiện, ví dụ, lệnh kiểm thử đã biết và cách nộp |
 | Estimated hours, complexity, skills | Ước lượng và mục tiêu học tập |
 | `dependsOn`, `parentKey` | Tiền nhiệm và quan hệ task con |
 | Milestone/taskKeys | Những đầu việc tạo thành mốc nghiệm thu |
@@ -40,5 +41,9 @@ Nếu provider trả JSON/quan hệ ngày sai, helper có một lần sinh lại
 Spec lưu yêu cầu, phụ thuộc bằng ID thật và metadata cần nghiệm thu. Các thông báo/milestone được ghi cùng transaction; replay request không gửi thêm lần nữa. Sinh viên thấy task đã publish và phải chờ tiền nhiệm Done trước khi bắt đầu hoặc nộp task phụ thuộc.
 
 Sửa yêu cầu có thể làm đổi spec hash gửi runner. Bộ test seal theo spec cũ không được tự dùng lại cho đề mới.
+
+Prompt `sprint-plan-v4` nhận cả tài liệu triển khai, kiến trúc, stack và quy tắc nghiệp vụ công khai của mẫu để viết hướng dẫn cụ thể; không nhận bộ đánh giá riêng. `documentation` của task được kiểm tra kiểu văn bản, giới hạn 12.000 ký tự và lưu trong snapshot khi confirm. Nháp cũ thiếu trường này vẫn dùng tài liệu mẫu làm fallback; không sửa lại spec đã xuất bản. Giảng viên xem hướng dẫn và đầu ra trong bản nháp/lịch sử trước khi chốt. Nội dung AI vẫn phải được giảng viên đối chiếu với hợp đồng dự án trước khi xuất bản hoặc seal suite.
+
+Khi AI có bằng chứng yêu cầu chỉnh sửa (`needs_changes`), backend chuyển bài nộp sang `ai_rework` và task từ `review` về `doing` trong cùng transaction, ghi lịch sử/audit và gửi lý do. Đây không phải điểm cuối của giảng viên: `score`, `reviewerId`, `reviewedAt` vẫn null. Lỗi provider/runner hoặc `inconclusive` giữ bài đã nộp để kiểm tra lại. Bài AI đề xuất đạt vẫn chờ giảng viên; chỉ giảng viên duyệt mới Done. Migration `1793232400000` bổ sung trạng thái này mà giữ ràng buộc điểm/người chấm của `approved`/`rework`; rollback bị chặn nếu còn `ai_rework`, không xóa hoặc biến đổi lịch sử để rollback.
 
 Nguồn: [ai-generation](../../src/ai-generation), [task spec](../../src/tasks), [template](project-blueprints.md), [task workflow](sprint-task-core.md).

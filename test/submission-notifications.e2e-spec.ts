@@ -23,6 +23,7 @@ import { CodeReviewService } from '../src/code-review/code-review.service';
 import { SubmissionsService } from '../src/submissions/submissions.service';
 import { ParticipationLedger } from '../src/participation/participation-ledger.service';
 import { notifySubmissionReviewer } from '../src/submissions/submission-notifications';
+import { ReturnAiRejectedSubmissions1793232400000 } from '../src/database/migrations/1793232400000-ReturnAiRejectedSubmissions';
 
 // Actual SQL/services/transactions; only external GitHub, runner and AI calls are fixtures.
 let db: DataSource, owner: User, student: User, foreign: User, project: Project, sprint: Sprint, task: Task;
@@ -87,6 +88,19 @@ describe('submission and review notification delivery', () => {
     const submission = await submit(); await review.run(submission.id, principal());
     expect(await notices('task.ai_review')).toHaveLength(2);
     expect((await db.query('SELECT status FROM submission_code_reviews WHERE submissionId=@0', [submission.id]))[0].status).toBe('needs_changes');
+    expect((await db.query('SELECT status,score,reviewerId FROM task_submissions WHERE id=@0', [submission.id]))[0]).toMatchObject({ status: 'ai_rework', score: null, reviewerId: null });
+    await expect(db.query("UPDATE task_submissions SET status='approved' WHERE id=@0", [submission.id])).rejects.toThrow(/CK_task_submissions_review/);
+    const rollback = db.createQueryRunner();
+    try { await expect(new ReturnAiRejectedSubmissions1793232400000().down(rollback)).rejects.toThrow(/Cannot remove AI return state/); }
+    finally { await rollback.release(); }
+    const returned = await db.getRepository(Task).findOneByOrFail({ id: task.id });
+    expect(returned.status).toBe('doing');
+    expect(await db.query("SELECT id FROM task_status_histories WHERE taskId=@0 AND fromStatus='review' AND toStatus='doing' AND changedById IS NULL", [task.id])).toHaveLength(1);
+    expect(await db.query("SELECT id FROM audit_logs WHERE targetId=@0 AND action='submission.ai_returned' AND actorId IS NULL", [submission.id])).toHaveLength(1);
+    const retry = await submissions.submit(task.id, { prUrl: 'https://github.com/fixture/fixture/pull/1', summary: 'Corrected the validation defect and submitted again.', version: returned.version }, { actorId: student.id });
+    expect(retry.id).not.toBe(submission.id);
+    expect(retry.status).toBe('submitted');
+    expect((await db.getRepository(Task).findOneByOrFail({ id: task.id })).status).toBe('review');
   });
   it('notifies both recipients of inconclusive evidence without claiming PASS', async () => {
     runner.grade.mockResolvedValue({ status: 'not_configured', passed: 0, failed: 0 });

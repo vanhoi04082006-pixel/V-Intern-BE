@@ -2,6 +2,19 @@ import { AiGenerationService } from './ai-generation.service';
 import { InternshipSession } from '../sessions/entities/internship-session.entity';
 
 describe('AI detached completion lifecycle', () => {
+  it('provides public implementation contracts and commands to the task-guide generator without private assessment data', () => {
+    const service = Object.create(AiGenerationService.prototype);
+    const definition = {
+      documentation: 'Chạy npm ci và npm test trước khi nộp PR.',
+      architecture: { apiSuggestions: ['GET /tasks'], entities: ['Task'] },
+      techStack: ['React', 'NestJS'], businessRules: ['Chỉ xem nhiệm vụ của mình'],
+      privateAssessment: { expectedAnswer: 'must not reach generation' },
+    };
+    const input = service.templatePromptInput({ version: 3, definition });
+    expect(input).toMatchObject({ version: 3, documentation: definition.documentation,
+      architecture: definition.architecture, techStack: definition.techStack, businessRules: definition.businessRules });
+    expect(input).not.toHaveProperty('privateAssessment');
+  });
   function fixture(status = 'generating', sessionStatus = 'active') {
     const session = { id: 'session', status: sessionStatus, startDate: new Date('2026-11-01'), endDate: new Date('2026-12-31') };
     const row = { id: 'plan', projectId: 'project', sessionId: session.id, status, templateVersion: null, draftJson: null, summaryJson: '{}' };

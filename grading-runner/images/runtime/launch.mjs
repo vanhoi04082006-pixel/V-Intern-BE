@@ -2,6 +2,10 @@ import { spawnSync, spawn } from "node:child_process";
 import { lstat, realpath, symlink } from "node:fs/promises";
 
 // Extraction and all configuration/build code execute only inside the disposable student container.
+if (process.argv[2] === 'vite-verified') {
+  const prepared = spawnSync(process.execPath, ['/runner/prepare-vite.mjs'], { timeout: 12000, maxBuffer: 64000 });
+  if (prepared.status !== 0) process.exit(1);
+} else {
 const extract = spawnSync(
   "tar",
   [
@@ -23,8 +27,9 @@ try {
   if (e.code !== "ENOENT") throw e;
 }
 await symlink("/opt/runtime/node_modules", "/work/node_modules", "dir");
+}
 const profile = process.argv[2] ?? 'vite';
-if (!['vite', 'node-http', 'mini-module'].includes(profile)) process.exit(1);
+if (!['vite', 'vite-verified', 'node-http', 'mini-module'].includes(profile)) process.exit(1);
 let executable = '/opt/runtime/node_modules/.bin/vite';
 let args = ['--config', '/opt/runtime/vite.config.mjs', '--configLoader', 'runner', '--host', '0.0.0.0', '--port', '3000', '--strictPort'];
 if (profile === 'node-http') {
@@ -35,6 +40,15 @@ if (profile === 'node-http') {
   executable = process.execPath; args = [resolved];
 }
 if (profile === 'mini-module') { executable = process.execPath; args = ['/runner/mini-module.mjs']; }
+if (profile === 'vite-verified') {
+  const options = { cwd: '/work', timeout: 20000, maxBuffer: 64000,
+    env: { PATH: process.env.PATH, HOME: '/tmp', NODE_ENV: 'test' } };
+  // The independent preflight already finished build + submitted tests. This
+  // fresh container never executes submitted tests before opening the preview.
+  const build = spawnSync(executable, ['build', '--config', '/opt/runtime/vite.config.mjs', '--configLoader', 'runner'], options);
+  if (build.status !== 0) { console.error('Production build prerequisite failed.', build.stderr?.toString().slice(-2000)); process.exit(1); }
+  args = ['preview', '--config', '/opt/runtime/vite.config.mjs', '--configLoader', 'runner', '--host', '0.0.0.0', '--port', '3000', '--strictPort'];
+}
 const child = spawn(
   executable,
   args,

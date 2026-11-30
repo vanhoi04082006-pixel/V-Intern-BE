@@ -3,7 +3,8 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   root: "/work",
   cacheDir: "/work/.vite",
-  plugins: [react()],
+  plugins: [react({ babel: { babelrc: false, configFile: false } })],
+  css: { postcss: { plugins: [] } },
   server: {
     allowedHosts: ["student"],
     host: "0.0.0.0",

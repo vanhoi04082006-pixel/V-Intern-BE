@@ -383,7 +383,7 @@ describe('AI sprint/task generation', () => {
         name: 'Published Sprint', goal: 'Ship the task board',
         startDate: '2026-11-01T00:00:00.000Z', endDate: '2026-11-14T00:00:00.000Z',
         tasks: [
-          { key: 'ui', title: 'Task board UI', description: 'Render the task board', priority: 'high', storyPoints: 3, dueDate: '2026-11-05T00:00:00.000Z', suggestedRole: 'frontend', assigneeId: tfeId, acceptanceCriteria: ['Board renders every column'] },
+          { key: 'ui', title: 'Task board UI', description: 'Render the task board', documentation: '1. Đọc hợp đồng GET /tasks.\n2. Hiển thị từng cột và trạng thái rỗng.\n3. Chạy npm test, đính kèm PR và ảnh kiểm thử.', priority: 'high', storyPoints: 3, dueDate: '2026-11-05T00:00:00.000Z', suggestedRole: 'frontend', assigneeId: tfeId, acceptanceCriteria: ['Board renders every column'] },
           { key: 'api', title: 'Task API', description: 'Serve tasks to the board', priority: 'high', storyPoints: 5, dueDate: '2026-11-06T00:00:00.000Z', suggestedRole: 'backend', assigneeId: tbeId, acceptanceCriteria: ['API returns the assigned tasks'] },
         ],
       }],
@@ -429,7 +429,12 @@ describe('AI sprint/task generation', () => {
     const specs = await dataSource.query('SELECT taskId, specJson FROM task_specs WHERE taskId IN (@0, @1)', published.body.taskIds);
     const uiSpec = specs.map((row: { taskId: string; specJson: string }) => ({ taskId: row.taskId.toLowerCase(), spec: JSON.parse(row.specJson) as Record<string, unknown> }))
       .find((row: { spec: Record<string, unknown> }) => row.spec.planKey === 'ui');
-    expect(uiSpec?.spec).toMatchObject({ documentation: 'Template documentation shown on every published task spec.', rubricVersion: 'task-review-v1', planKey: 'ui' });
+    expect(uiSpec?.spec).toMatchObject({ documentation: planResponse().sprints[0].tasks[0].documentation, rubricVersion: 'task-review-v1', planKey: 'ui' });
+    const apiSpec = specs.map((row: { specJson: string }) => JSON.parse(row.specJson) as Record<string, unknown>)
+      .find((spec: Record<string, unknown>) => spec.planKey === 'api');
+    // Existing plans without a task-specific guide keep the pinned template's
+    // documentation; publishing another task must not replace that fallback.
+    expect(apiSpec).toMatchObject({ documentation: 'Template documentation shown on every published task spec.' });
 
     const internToken = await login(`e2e-gen-tfe-${RUN}@vintern.test`);
     const internBoard = await request(apiBase()).get(`/api/v1/intern/me/sprints/${published.body.sprintIds[0]}/board?page=1&pageSize=50`).set('Authorization', `Bearer ${internToken}`);

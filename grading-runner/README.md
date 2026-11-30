@@ -150,6 +150,10 @@ Lệnh cho ứng dụng native Node:
 
 Launcher chỉ nhận file thật trong /work, chặn traversal/symlink ra ngoài và cấp env test với PORT=3000, HOST=127.0.0.1. Nó chạy trong container, không trên host. Không cài package, chạy npm script tùy ý hoặc cấp SQL ngoài. Framework/dependency khác cần image và entry contract được duyệt.
 
+Profile `vite-verified` dùng container preflight riêng: build bằng config trusted trước, rồi chạy `node --test` với entry `.test.mjs|cjs|js` do operator chỉ định trong `/work`. Mỗi bước giới hạn20 giây; host đợi preflight thành công rồi mới mở container app mới để build/preview và protected tester. Không có test sinh viên chạy trước build hoặc trong app đang được protected tester kiểm tra. Config không tự nạp Babel/PostCSS của dự án; từ chối package self-reference tới các preprocessor tùy chọn của Vite. Thiếu entry, build/test lỗi không được mở app. Ví dụ command: `["node","/runner/launch.mjs","vite-verified","test/model.test.mjs"]`. Bài test sinh viên chỉ là prerequisite không đáng tin, không chứng minh độ phủ hay tính đúng; browser checks độc lập vẫn quyết định nghiệm thu. Seal profile/image/checks cùng spec; không đổi digest bằng tay. `test/docker-vite-verified-smoke.mjs` kiểm hợp lệ, build lỗi, test lỗi, hook PostCSS exit sớm và package self-reference. Sandbox/credential isolation không đổi. Khi Docker daemon không đáp ứng, kết quả fail closed; owned-container cleanup và service startup reap vẫn cần xác nhận, không bảo đảm thao tác daemon thất bại được dọn ngay lập tức.
+
+Đây là profile React/Vite với CSS thuần và cấu hình build cố định. Các file `.postcssrc*`, `postcss.config.*`, `.babelrc*`, `babel.config.*` hoặc trường `postcss`/`babel` trong package.json bị từ chối, thay vì thực thi hook build do sinh viên cung cấp. Dự án cần preprocessor hoặc plugin build riêng phải có image/profile được operator review và seal riêng; không được suy kết quả của profile này thành hỗ trợ mọi framework.
+
 [suites/tasks-api.json](suites/tasks-api.json) kiểm tra /api/register và /api/tasks:
 
 | Nhóm | Điều được kiểm tra |

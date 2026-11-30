@@ -15,6 +15,7 @@ export interface PlannedTask {
   parentKey?: string | null;
   dependsOn?: string[];
   expectedOutput?: string | null;
+  documentation?: string | null;
   estimatedHours?: number | null;
   skillTags?: string[];
   complexity?: 'beginner' | 'intermediate' | 'advanced';
@@ -120,6 +121,7 @@ function plannedTask(raw: unknown, index: number): PlannedTask {
     parentKey: planKey(v.parentKey, 'parent key'),
     dependsOn: stringList(v.dependsOn, 'dependencies', 20).map(key => planKey(key, 'dependency')!),
     expectedOutput: boundedString(v.expectedOutput, 'expected output', 2000, false),
+    documentation: boundedString(v.documentation, 'documentation', 12000, false),
     estimatedHours: hours(v.estimatedHours),
     skillTags: stringList(v.skillTags, 'skill tags', 20),
     complexity: complexity(v.complexity),
