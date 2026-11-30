@@ -117,7 +117,8 @@ const deterministicProvider = {
   },
 };
 const generateFixture = deterministicProvider.generateStructured.bind(deterministicProvider);
-const email = () => `${randomUUID()}@vintern.test`;
+// All delivery is local/test-only in this suite; no institutional mailbox is contacted.
+const email = () => `${BigInt('0x' + randomUUID().replace(/-/g, ''))}@lachong.edu.vn`;
 const submit = (mail: string) =>
   apps.apply(
     {

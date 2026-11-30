@@ -3,7 +3,8 @@
 if (
   process.env.NODE_ENV !== "test" ||
   !/^VIntern_E2E_CI_\d+_\d+$/.test(process.env.DB_NAME || "") ||
-  process.env.DB_PORT !== "1437"
+  process.env.DB_PORT !== "1437" ||
+  (process.env.MAIL_DELIVERY_MODE !== 'local' && !['127.0.0.1', '::1', 'localhost'].includes(process.env.SMTP_HOST || ''))
 )
   throw Error("Disposable G3 SQL runtime required");
 const path = require("node:path"),
@@ -164,7 +165,7 @@ const provider = {
         const email = String(req.query.email ?? ""),
           offset = Number(req.query.offset);
         if (
-          !/^[a-z0-9.+_-]+@vintern\.test$/i.test(email) ||
+          !/^(?:[a-z0-9.+_-]+@vintern\.test|[0-9]{1,64}@lachong\.edu\.vn)$/i.test(email) ||
           !Number.isInteger(offset) ||
           offset < -3600000 ||
           offset > 86400000
@@ -195,7 +196,7 @@ const provider = {
     express.post("/__g4/expire-session", async (req, res) => {
       try {
         const email = String(req.query.email ?? "");
-        if (!/^[a-z0-9.+_-]+@vintern\.test$/i.test(email))
+        if (!/^(?:[a-z0-9.+_-]+@vintern\.test|[0-9]{1,64}@lachong\.edu\.vn)$/i.test(email))
           return res.sendStatus(400);
         await app
           .get(DataSource)

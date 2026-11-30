@@ -14,6 +14,7 @@ import {
   Matches,
 } from "class-validator";
 import { Type } from "class-transformer";
+import { APPLICATION_EMAIL_PATTERN } from './application-email';
 export class CreateRoundDto {
   @IsString() @Length(3, 160) name!: string;
   @IsDateString() opensAt!: string;
@@ -36,7 +37,8 @@ export class CreateSlotDto {
 }
 export class ApplyDto {
   @IsUUID() roundId!: string;
-  @IsEmail() @Length(3, 320) email!: string;
+  @IsEmail() @Length(3, 320)
+  @Matches(APPLICATION_EMAIL_PATTERN, { message: 'Email ứng tuyển phải là mã sinh viên @lachong.edu.vn.' }) email!: string;
   @IsString() @Length(2, 128) fullName!: string;
   @Equals("cv-consent-v1") consentVersion!: string;
 }
