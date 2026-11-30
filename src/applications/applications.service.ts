@@ -14,6 +14,7 @@ import { RecruitmentRoundsService } from "./recruitment-rounds.service";
 import { RecruitmentService } from "../recruitment/recruitment.service";
 import { RecruitmentProfile } from "../recruitment/entities/recruitment-profile.entity";
 import { computeAttemptGate } from "../recruitment/attempt-policy";
+import { applicationEmail } from './application-email';
 export const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 
@@ -61,7 +62,7 @@ export class ApplicationsService {
     if (!file) throw new BadRequestException("Cần đính kèm CV PDF/DOCX.");
     if (dto.consentVersion !== "cv-consent-v1")
       throw new BadRequestException("Cần đồng ý xử lý CV.");
-    const email = dto.email.trim().toLowerCase();
+    const email = applicationEmail(dto.email);
     const [round] = await this.db.query(
       "SELECT id FROM recruitment_rounds WHERE id=@0 AND status='open' AND opensAt<=SYSUTCDATETIME() AND closesAt>SYSUTCDATETIME()",
       [dto.roundId],
