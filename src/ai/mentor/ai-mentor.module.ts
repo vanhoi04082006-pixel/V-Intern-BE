@@ -21,8 +21,8 @@ import { EvaluationCycle } from '../../evaluation/entities/evaluation-cycle.enti
 import { KpiResult } from '../../kpi/entities/kpi-result.entity';
 import { KpiMetricResult } from '../../kpi/entities/kpi-metric-result.entity';
 import { KpiPeriod } from '../../kpi/entities/kpi-period.entity';
-import { AiMentorConversation } from './entities/ai-mentor-conversation.entity';
-import { AiMentorMessage } from './entities/ai-mentor-message.entity';
+import { AiMentorConversation, AiMentorOrderedConversation } from './entities/ai-mentor-conversation.entity';
+import { AiMentorMessage, AiMentorOrderedMessage } from './entities/ai-mentor-message.entity';
 import { AiMentorContextService } from './ai-mentor-context.service';
 import { AiMentorService } from './ai-mentor.service';
 import { AiMentorController } from './ai-mentor.controller';
@@ -44,6 +44,8 @@ import { AiMentorController } from './ai-mentor.controller';
     TypeOrmModule.forFeature([
       AiMentorConversation,
       AiMentorMessage,
+      AiMentorOrderedConversation,
+      AiMentorOrderedMessage,
       User,
       RecruitmentProfile,
       RecruitmentResult,

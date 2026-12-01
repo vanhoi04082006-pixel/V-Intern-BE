@@ -35,3 +35,22 @@ export class AiMentorConversation {
   @Column({ type: 'datetime2', name: 'lastMessageAt', nullable: true })
   lastMessageAt!: Date | null;
 }
+
+/** Separate metadata keeps legacy SELECT/INSERT SQL migration-independent. */
+@Entity({ name: 'ai_mentor_conversations' })
+export class AiMentorOrderedConversation extends AiMentorConversation {
+  @Column('int', { default: 1 })
+  nextMessageSeq!: number;
+
+  @Column('int', { default: 0 })
+  generation!: number;
+
+  @Column('uuid', { nullable: true })
+  activeGenerationMessageId!: string | null;
+
+  @Column('uuid', { nullable: true })
+  generationLeaseOwner!: string | null;
+
+  @Column('datetime2', { nullable: true })
+  generationLeaseUntil!: Date | null;
+}

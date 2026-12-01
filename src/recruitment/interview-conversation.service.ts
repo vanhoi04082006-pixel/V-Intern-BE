@@ -203,6 +203,7 @@ export class InterviewConversationService {
         : stripLeadingGreeting(result.data.message);
       await this.db.transaction(async (em) => {
         await this.assertCurrentLocked(em, userId, sessionId, next.id);
+        await this.ai.guardDomainCommit?.(em,result.run.id);
         await em.query(
           "UPDATE interview_conversation_turns SET status='ready',prompt=@2,aiRunId=@3,errorCode=NULL WHERE questionId=@0 AND leaseId=@1",
           [next.id, leaseId, message, result.run.id],
@@ -295,6 +296,7 @@ export class InterviewConversationService {
       const clarification = stripLeadingGreeting(output.data.message);
       await this.db.transaction(async (em) => {
         await this.assertCurrentLocked(em, userId, sessionId, next.id);
+        await this.ai.guardDomainCommit?.(em,output.run.id);
         await em.query(
           "UPDATE interview_conversation_turns SET clarificationPrompt=@2,clarificationRunId=@3 WHERE questionId=@0 AND clarificationLeaseId=@1",
           [next.id, lease, clarification, output.run.id],

@@ -156,10 +156,15 @@ export class ApplicationWorkflow
           round.ownerId, app.id, app.revision, segments, app.processingAttempt,
         );
         if (!savedFacts) {
-          const saved = await this.db.query(
+          const saved = await this.db.transaction(async em=>{
+            const active=await em.query("SELECT id FROM cv_applications WITH(UPDLOCK,HOLDLOCK) WHERE id=@0 AND leaseToken=@1 AND status='analyzing' AND leaseUntil>SYSUTCDATETIME()",[app.id,lease]);
+            if(!active.length)return [];
+            await this.agents.guardCommit?.(em,facts);
+            return em.query(
             "UPDATE cv_applications SET factsJson=@2 OUTPUT inserted.id WHERE id=@0 AND leaseToken=@1 AND status='analyzing' AND leaseUntil>SYSUTCDATETIME()",
             [app.id, lease, JSON.stringify(facts)],
-          );
+            );
+          });
           if (!saved.length) return 0;
         }
         if (!facts.facts.length || facts.confidence < 0.5)
@@ -181,10 +186,15 @@ export class ApplicationWorkflow
           round.ownerId, app.id, app.revision, facts, catalog, app.processingAttempt,
         );
         const matchedRole = match.confidence >= 0.5 ? match.roleCode : null;
-        const updated = await this.db.query(
+        const updated = await this.db.transaction(async em=>{
+          const active=await em.query("SELECT id FROM cv_applications WITH(UPDLOCK,HOLDLOCK) WHERE id=@0 AND leaseToken=@1 AND status='analyzing' AND leaseUntil>SYSUTCDATETIME()",[app.id,lease]);
+          if(!active.length)return [];
+          if(!savedMatch)await this.agents.guardCommit?.(em,match);
+          return em.query(
           "UPDATE cv_applications SET matchJson=@2,matchedRole=@3,matchContextHash=@4 OUTPUT inserted.id WHERE id=@0 AND leaseToken=@1 AND status='analyzing' AND leaseUntil>SYSUTCDATETIME()",
           [app.id, lease, JSON.stringify(match), matchedRole, matchHash],
-        );
+          );
+        });
         if (!updated.length) return 0;
         if (!matchedRole)
           return await this.finish(

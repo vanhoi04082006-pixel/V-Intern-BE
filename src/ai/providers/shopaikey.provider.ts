@@ -1,9 +1,9 @@
 import type { AiProvider, AiStructuredRequest, AiStructuredResult } from '../ai-provider.interface';
 import { AiInvalidResponseError, AiProviderError, AiProviderTimeoutError } from '../ai-errors';
+import { boundedHttp,boundedRequestBody } from '../transport/bounded-http';
 
 const apiBase = 'https://api.shopaikey.com/v1';
 const modelId = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/;
-const responseLimit = 512 * 1024;
 
 function safeModel(value: unknown): value is string {
   return typeof value === 'string' && modelId.test(value) && !/^sk-/i.test(value);
@@ -16,29 +16,6 @@ function httpError(status: number): AiProviderError {
   return new AiProviderError('request', `ShopAIKey rejected the request (HTTP ${status}).`, { status, retryable: false });
 }
 
-async function readJson(response: Response): Promise<unknown> {
-  const reader = response.body?.getReader();
-  if (!reader) throw new AiInvalidResponseError('empty ShopAIKey response');
-  let bytes = 0;
-  const decoder = new TextDecoder();
-  let body = '';
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > responseLimit) {
-        await reader.cancel();
-        throw new AiInvalidResponseError('ShopAIKey response exceeded its size limit');
-      }
-      body += decoder.decode(value, { stream: true });
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  try { return JSON.parse(body + decoder.decode()) as unknown; }
-  catch { throw new AiInvalidResponseError('malformed ShopAIKey JSON'); }
-}
 
 interface ChatEnvelope {
   model?: unknown;
@@ -57,26 +34,20 @@ function validateConnection(apiKey: string, timeoutMs: number) {
 
 async function shopRequest(apiKey: string, timeoutMs: number, transport: typeof fetch, path: '/models' | '/chat/completions', body?: object, signal?: AbortSignal): Promise<unknown> {
   signal?.throwIfAborted();
-  const deadline = AbortSignal.timeout(timeoutMs);
-  const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
   try {
-    const response = await transport(apiBase + path, {
+    const fetcher:import('../ai-provider.interface').AiFetchLike=(url,init)=>transport(url,{...init,method:body?'POST':'GET',body:body?init.body:undefined,redirect:'error'});
+    const response = await boundedHttp(fetcher,apiBase + path, {
       method: body ? 'POST' : 'GET',
       headers: { Authorization: `Bearer ${apiKey}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
-      redirect: 'error',
-      signal: requestSignal,
-    });
+      body: body ? boundedRequestBody(body) : '',
+    },timeoutMs,signal);
     if (!response.ok) {
-      await response.body?.cancel().catch(() => undefined);
       throw httpError(response.status);
     }
-    const payload = await readJson(response);
-    requestSignal.throwIfAborted();
-    return payload;
+    try{return JSON.parse(response.text) as unknown;}catch{throw new AiInvalidResponseError('malformed ShopAIKey JSON');}
   } catch (error) {
     signal?.throwIfAborted();
-    if (deadline.aborted) throw new AiProviderTimeoutError(timeoutMs);
+    if (error instanceof AiProviderTimeoutError) throw error;
     if (error instanceof AiProviderError || error instanceof AiInvalidResponseError) throw error;
     throw new AiProviderError('network', 'ShopAIKey transport failure.', { retryable: true });
   }
@@ -128,10 +99,12 @@ export class ShopAiKeyProvider implements AiProvider {
       stream: false,
     }, signal) as ChatEnvelope | null;
     const reasoning = tokenCount(response?.usage?.completion_tokens_details?.reasoning_tokens);
+    const reportedModel = safeModel(response?.model) && !response.model.includes(this.apiKey) ? response.model : null;
     const tokens = {
       inputTokens: tokenCount(response?.usage?.prompt_tokens),
       outputTokens: tokenCount(response?.usage?.completion_tokens),
       ...(reasoning !== null && { reasoningTokens: reasoning }),
+      ...(reportedModel&&{actualModel:reportedModel}),
     };
     request.observeUsage?.(tokens);
     const choice = response?.choices?.[0];
@@ -140,7 +113,6 @@ export class ShopAiKeyProvider implements AiProvider {
     let parsed: unknown;
     try { parsed = JSON.parse(choice.message.content) as unknown; }
     catch { throw new AiInvalidResponseError('SHOPAIKEY_COMPLETION_INVALID_JSON'); }
-    const reportedModel = safeModel(response?.model) && !response.model.includes(this.apiKey) ? response.model : null;
     return {
       data: request.validate(parsed), provider: this.name,
       model: reportedModel ?? this.model, reportedModel,

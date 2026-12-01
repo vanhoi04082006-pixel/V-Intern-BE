@@ -1,12 +1,9 @@
 import { AiService } from './ai.service';
-import { AiStructuredRequest } from './ai-provider.interface';
 import { AiInvalidResponseError } from './ai-errors';
+import type { AiInvocation } from './ai-invocation';
 
 /** Exactly one new audited call for malformed output; no timeout/auth retry multiplication. */
-export async function generateWithSchemaRepair<T>(ai: AiService, params: {
-  feature: string; userId: string | null; actorId?: string; intentId?: string; resourceType: string; resourceId: string; promptVersion: string;
-  request: AiStructuredRequest<T>;
-}, repairInstruction: string) {
+export async function generateWithSchemaRepair<T>(ai: AiService, params: AiInvocation<T>, repairInstruction: string) {
   try { return await ai.generateStructuredWithRun<T>(params); }
   catch (error) {
     if (!(error instanceof AiInvalidResponseError)) throw error;

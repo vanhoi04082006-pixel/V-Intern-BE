@@ -1,4 +1,4 @@
-import { HttpException, Injectable } from "@nestjs/common";
+import { HttpException, Injectable, Optional } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
 import { AsyncLocalStorageProviderSingleton } from "langsmith/singletons/traceable";
@@ -30,6 +30,8 @@ import { AgentStateStore, stateHash } from "./agent-state.store";
 import { AgentTelemetry } from "./agent-telemetry.service";
 import { BusinessAgentScope } from "./business-agent-scope.service";
 import { SqlAgentCheckpointer } from "./sql-agent-checkpointer";
+import { AiExecutionService } from '../../ai/execution/ai-execution.service';
+import {recoveryRequirement} from '../../ai/execution/recovery-policy';
 
 type References = Awaited<
   ReturnType<KnowledgeRetrievalService["searchAuthorizedScope"]>
@@ -59,6 +61,7 @@ export class BusinessAgentEngine {
     private readonly scope: BusinessAgentScope,
     private readonly retrieval: KnowledgeRetrievalService,
     private readonly telemetry: AgentTelemetry,
+    @Optional() private readonly executions?: AiExecutionService,
   ) {}
   async run<T>(
     definition: BusinessAgentDefinition,
@@ -80,6 +83,7 @@ export class BusinessAgentEngine {
         input: params.request.input,
         schema: params.request.outputSchema ?? params.request.schemaName,
         options: params.request.modelOptions,
+        ...(params.execution?.strategy==='structured'?{strategy:'structured-v1'}:{}),
       }),
     );
     const requestId = businessRequestId({
@@ -106,6 +110,7 @@ export class BusinessAgentEngine {
         contextHash,
       },
     });
+    if(params.execution)params.execution.agentId=definition.id;
     const unpack = async (output: PersistedOutput): Promise<AiOutcome<T>> => {
       await this.scope.resolve(
         actor,
@@ -130,7 +135,10 @@ export class BusinessAgentEngine {
     };
     if (row.status === "succeeded")
       return unpack(JSON.parse(row.outputJson!) as PersistedOutput);
-    if (row.policyVersion !== policyVersion) throw new AgentRuntimeError('AGENT_VERSION_UNAVAILABLE');
+    if (row.policyVersion !== policyVersion||row.agentVersion!==definition.version||row.promptVersion!==definition.promptVersion) throw new AgentRuntimeError('AGENT_VERSION_UNAVAILABLE');
+    // The request hash already binds the complete rebuilt domain context. Workflows
+    // requiring a fresh context or human decision must use a new domain intent.
+    if(params.execution?.mode==='enforce'&&row.status!=='queued'&&recoveryRequirement(params.feature).policy!=='durable-resume')throw new AgentRuntimeError('AGENT_CONTEXT_RESTART_REQUIRED');
     const lease = await this.state.claim(
       row.id,
       60000,
@@ -143,11 +151,11 @@ export class BusinessAgentEngine {
     const began = Date.now(),
       budget = definition.budget;
     const reserve = async (value: unknown, maxOutput: number) =>
-      this.state.consume(
+      { await this.executions?.consume(params.execution,'step'); return this.state.consume(
         lease,
         budget,
         (Buffer.byteLength(JSON.stringify(value), "utf8") + maxOutput) * 2,
-      );
+      ); };
     const recordModel = async (result: AiOutcome<unknown>) => {
       await this.state.recordUsage(
         lease,
@@ -155,6 +163,7 @@ export class BusinessAgentEngine {
         result.result.outputTokens,
       );
       await this.telemetry.record(row.id, "model", {
+        featureId:params.feature,domainPromptVersion:params.promptVersion,executionId:params.execution?.executionId,requestId:params.execution?.requestId,
         model: result.result.model,
         requestedModel: result.result.requestedModel,
         provider: result.result.provider,
@@ -166,7 +175,9 @@ export class BusinessAgentEngine {
       });
     };
     try {
+      await this.executions?.bind(params.execution,row.id,new Date(row.deadlineAt),lease.owner);
       await this.telemetry.record(row.id, "started", {
+        featureId:params.feature,domainPromptVersion:params.promptVersion,executionId:params.execution?.executionId,requestId:params.execution?.requestId,
         promptVersion: definition.promptVersion,
         policyVersion,
         status: "running",
@@ -178,12 +189,13 @@ export class BusinessAgentEngine {
         };
       const builder = new StateGraph(graphState)
         .addNode("decide", async (data, options) => {
-          await this.scope.resolve(
+          const currentScope=await this.scope.resolve(
             actor,
             definition,
             params.resourceType,
             params.resourceId,
           );
+          await this.retrieval.revalidateAuthorizedScope(currentScope,data.observations.map(observation=>observation.references));
           const input = {
             agent: definition.id,
             task: params.request.task,
@@ -222,6 +234,7 @@ export class BusinessAgentEngine {
           return { decision: result.data };
         })
         .addNode("read", async (data) => {
+          await this.executions?.consume(params.execution,'tool');
           if (data.observations.length >= budget.maxToolCalls)
             throw new AgentRuntimeError("AGENT_TOOL_BUDGET");
           await this.state.consume(lease, budget, 0);
@@ -265,12 +278,13 @@ export class BusinessAgentEngine {
           return { observations: [...data.observations, observation] };
         })
         .addNode("answer", async (data, options) => {
-          await this.scope.resolve(
+          const currentScope=await this.scope.resolve(
             actor,
             definition,
             params.resourceType,
             params.resourceId,
           );
+          await this.retrieval.revalidateAuthorizedScope(currentScope,data.observations.map(observation=>observation.references));
           const references = data.observations.map(
             (observation) => observation.references,
           );
@@ -320,13 +334,13 @@ export class BusinessAgentEngine {
             },
           };
         })
-        .addEdge(START, "decide")
+        .addEdge(START, params.execution?.strategy==='structured' ? 'read' : 'decide')
         .addConditionalEdges(
           "decide",
           (data) => (data.decision.action === "tool" ? "read" : "answer"),
           ["read", "answer"],
         )
-        .addEdge("read", "decide")
+        .addEdge("read", params.execution?.strategy==='structured' ? 'answer' : 'decide')
         .addEdge("answer", END);
       const graph = builder.compile({ checkpointer: saver });
       const output = await new Promise<typeof graphState.State>(
@@ -340,7 +354,7 @@ export class BusinessAgentEngine {
                     const invocation = { ...config, signal };
                     const checkpoint = await saver.getTuple(invocation);
                     signal.throwIfAborted();
-                    return graph.invoke(checkpoint ? null : { observations: [] }, invocation);
+                    return graph.invoke(checkpoint ? null : { observations: [], ...(params.execution?.strategy==='structured'?{decision:{action:'tool' as const,query:params.request.task.replace(/[^\p{L}\p{N}_ -]/gu,' ').trim().slice(0,1000)||'tri thức nghiệp vụ'}}:{}) }, invocation);
                   },
                   Math.max(
                     1,
@@ -355,7 +369,9 @@ export class BusinessAgentEngine {
           );
         },
       );
-      await this.state.complete(lease, output.output);
+      const finalScope=await this.scope.resolve(actor,definition,params.resourceType,params.resourceId);
+      await this.retrieval.revalidateAuthorizedScope(finalScope,output.observations.map(observation=>observation.references));
+      await this.state.complete(lease, output.output,params.execution);
       await this.telemetry.record(row.id, "succeeded", {
         status: "succeeded",
         latencyMs: Date.now() - began,

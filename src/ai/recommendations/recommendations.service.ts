@@ -151,8 +151,10 @@ export class RecommendationsService {
       );
     }
 
-    const row = await this.snapshots.save(
-      this.snapshots.create({
+    const row = await this.dataSource.transaction(async em=>{
+      await this.aiService.guardDomainCommit?.(em,runId);
+      const repo=em.getRepository(AiRecommendationSnapshot);
+      return repo.save(repo.create({
         userId: targetUserId,
         aiRunId: runId,
         scope: 'intern_own',
@@ -160,8 +162,8 @@ export class RecommendationsService {
         sourceHash,
         sourceSnapshotJson: JSON.stringify(facts),
         recommendationsJson: JSON.stringify(recommendation),
-      }),
-    );
+      }));
+    });
     await this.auditService.record({
       actorId: principal.userId,
       action: 'ai_recommendation.generated',

@@ -13,6 +13,21 @@ export class KnowledgeAgentTools {
   async authorize(actor: string, roleCode?: string) {
     await this.retrieval.resolve(actor, 'knowledge-assistant', roleCode ? { roleCode } : {});
   }
+  async revalidate(actor:string,roleCode:string|undefined,observations:readonly AgentObservation[]):Promise<void>{
+    const scope=await this.retrieval.resolve(actor,'knowledge-assistant',roleCode?{roleCode}:{});
+    for(const observation of observations){
+      if(observation.tool==='knowledge_search'){
+        if(typeof observation.payload.policyVersion!=='string'||!Array.isArray(observation.payload.items))throw new AgentRuntimeError('AGENT_CONTEXT_RESTART_REQUIRED');
+        await this.retrieval.revalidateAuthorizedScope(scope,[{policyVersion:observation.payload.policyVersion,items:observation.evidence}]);
+      }else if(observation.tool==='career_role'){
+        if(!observation.evidence.length){if(observation.payload.role!==null)throw new AgentRuntimeError('AGENT_CONTEXT_RESTART_REQUIRED');continue;}
+        if(!roleCode||observation.evidence.length!==1||observation.evidence[0].code!==roleCode)throw new AgentRuntimeError('AGENT_CONTEXT_RESTART_REQUIRED');
+        const row=await this.state.db.getRepository(CareerRole).findOneBy({code:roleCode,status:'published'});
+        const snapshot=row?{code:row.code,name:row.name,description:row.description,version:row.version,requiredSkills:JSON.parse(row.requiredSkillsJson)as unknown}:null;
+        if(!row||row.version!==observation.evidence[0].version||stateHash(JSON.stringify(snapshot))!==observation.evidence[0].sha256)throw new AgentRuntimeError('AGENT_CONTEXT_RESTART_REQUIRED');
+      }else throw new AgentRuntimeError('AGENT_CONTEXT_RESTART_REQUIRED');
+    }
+  }
   async invoke(lease: AgentLease, roleCode: string | undefined, decision: AgentDecision, callKey: string): Promise<AgentObservation> {
     await this.authorize(lease.actorId, roleCode);
     if (decision.action !== 'tool') throw new AgentRuntimeError('AGENT_DECISION_INVALID');

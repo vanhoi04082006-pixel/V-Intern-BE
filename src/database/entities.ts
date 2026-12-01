@@ -1,4 +1,6 @@
 import { CareerRole } from '../career-roles/entities/career-role.entity';
+import { AiMentorOrderedConversation } from '../ai/mentor/entities/ai-mentor-conversation.entity';
+import { AiMentorOrderedMessage } from '../ai/mentor/entities/ai-mentor-message.entity';
 import { KnowledgeEntry } from '../knowledge/entities/knowledge-entry.entity';
 import { KnowledgeRevision } from '../knowledge/entities/knowledge-revision.entity';
 import { CareerRoleRevision } from '../career-roles/entities/career-role-revision.entity';
@@ -57,6 +59,7 @@ import { Certificate } from '../certificates/entities/certificate.entity';
 
 /** Single source of truth for the platform + academic-core entity list. */
 export const ENTITIES = [
+  AiMentorOrderedConversation,AiMentorOrderedMessage,
   KnowledgeEntry,
   KnowledgeRevision,
   CareerRole,

@@ -266,6 +266,7 @@ export class RecruitmentEvaluationService {
         });
       }
 
+      await this.aiService.guardDomainCommit?.(em,runId);
       const resultRow = em.create(RecruitmentResult, {
         profileId: profile.id,
         sessionId: locked.id,

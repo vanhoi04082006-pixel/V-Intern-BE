@@ -47,7 +47,7 @@ describe('pinned Agent SDK compatibility with Nest CommonJS / Node22', () => {
     const owner = '00000000-0000-4000-8000-000000000004';
     const finalRun = { id: 'final-ai-run', status: 'succeeded', feature: 'ai-mentor', resourceId } as AiRun;
     const policyVersion = 'shopv1-0123456789abcdef01234567';
-    const row = { id: runId, status: 'running', policyVersion, leaseOwner: owner, deadlineAt: new Date(Date.now() + 60000) };
+    const row = { id: runId, status: 'queued',agentVersion:businessAgent('ai-mentor')!.version,promptVersion:businessAgent('ai-mentor')!.promptVersion, policyVersion, leaseOwner: owner, deadlineAt: new Date(Date.now() + 60000) };
     const state = {
       create: jest.fn().mockResolvedValue(row),
       claim: jest.fn().mockResolvedValue({ runId, owner, actorId: actor }),
@@ -62,7 +62,7 @@ describe('pinned Agent SDK compatibility with Nest CommonJS / Node22', () => {
       db: { getRepository: () => ({ findOneByOrFail: async () => finalRun }) },
     } as unknown as AgentStateStore;
     const scope = { resolve: jest.fn().mockResolvedValue({}) } as unknown as BusinessAgentScope;
-    const retrieval = { searchAuthorizedScope: jest.fn().mockResolvedValue({ items: [] }) } as unknown as KnowledgeRetrievalService;
+    const retrieval = { searchAuthorizedScope: jest.fn().mockResolvedValue({ items: [] }),revalidateAuthorizedScope:jest.fn().mockResolvedValue(undefined) } as unknown as KnowledgeRetrievalService;
     const telemetry = { record: jest.fn().mockResolvedValue(undefined) } as unknown as AgentTelemetry;
     // Exercise the real graph and transport boundaries without a SQL fixture.
     const checkpoint = jest.spyOn(checkpointModule, 'SqlAgentCheckpointer').mockImplementation(() => new MemorySaver() as unknown as checkpointModule.SqlAgentCheckpointer);
@@ -101,6 +101,11 @@ describe('pinned Agent SDK compatibility with Nest CommonJS / Node22', () => {
       await expect(engine.run(definition, { ...invocation, routingPolicy: 'shopv1-111111111111111111111111' }, calls as AiTransport))
         .rejects.toMatchObject({ code: 'AGENT_VERSION_UNAVAILABLE' });
       expect(calls.mock.calls).toHaveLength(count);
+      jest.mocked(retrieval.revalidateAuthorizedScope).mockImplementation(async(_currentScope,bundles)=>{if(bundles.length)throw Error('Synthetic knowledge permission revoked after read');});
+      const completeCount=jest.mocked(state.complete).mock.calls.length;
+      await expect(engine.run(definition,invocation,calls as AiTransport)).rejects.toThrow('Synthetic knowledge permission revoked after read');
+      expect(calls.mock.calls).toHaveLength(count+1); // Only the decision before reading, no next model receives revoked content.
+      expect(jest.mocked(state.complete).mock.calls).toHaveLength(completeCount);
     } finally {
       checkpoint.mockRestore();
     }

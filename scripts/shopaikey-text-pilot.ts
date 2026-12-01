@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { AiProviderError, aiErrorCode } from '../src/ai/ai-errors';
 import { listShopAiKeyModels, ShopAiKeyProvider } from '../src/ai/providers/shopaikey.provider';
+import { campaignErrorCode } from '../src/ai/evaluation/synthetic-campaign';
+import { campaignConfiguration, openSyntheticCampaign } from './synthetic-campaign-cli';
 
 const models = ['gpt-4.1-nano', 'gpt-4.1-mini'] as const;
 const maxOutputTokens = 192;
@@ -64,10 +66,29 @@ async function main() {
     estimate(model, Buffer.byteLength(JSON.stringify(test)) + 512, maxOutputTokens);
   const estimatedCredit = models.reduce((sum, model) => sum + cases.reduce((subtotal, test) => subtotal + quoteCase(model, test), 0), 0);
   if (estimatedCredit > pricing.approvedCredit) throw new Error('PILOT_QUOTE_EXCEEDS_BUDGET');
-
+  const campaignPlan = { scope: 'text-pilot' as const, models, cases: cases.map(test => test.id), maximumOutputTokens: maxOutputTokens };
+  const ledger = campaignConfiguration(process.env, campaignPlan);
+  const approvedMicros = Math.floor(pricing.approvedCredit * 1_000_000);
+  if (!Number.isSafeInteger(approvedMicros) || approvedMicros < 1 ||
+    BigInt(process.env.AI_EXECUTION_MAX_COST_MICROS!) > BigInt(approvedMicros)) throw new Error('INVALID_PILOT_PRICING');
+  const card = JSON.parse(ledger.config.getOrThrow<string>('AI_EXECUTION_RATE_CARD_JSON')) as {
+    rates: Record<string, { inputMicrosPerMillion: string; outputMicrosPerMillion: string }>;
+  };
+  for (const model of models) {
+    const input = Math.ceil(pricing.rates[model].inputPerMillion * 1_000_000);
+    const output = Math.ceil(pricing.rates[model].outputPerMillion * 1_000_000);
+    const entry = card.rates[`shopaikey:${model}`];
+    if (!Number.isSafeInteger(input) || !Number.isSafeInteger(output) ||
+      BigInt(entry.inputMicrosPerMillion) !== BigInt(input) || BigInt(entry.outputMicrosPerMillion) !== BigInt(output)) {
+      throw new Error('INVALID_PILOT_PRICING');
+    }
+  }
+  const session = await openSyntheticCampaign(campaignPlan);
+  try {
   const catalog = await listShopAiKeyModels(key, 15000);
   if (!models.every(model => catalog.some(entry => entry.id === model))) throw new Error('PILOT_MODEL_NOT_ADVERTISED');
-  print({ ...plan, pricingBasis: pricing.pricingBasis, estimatedCredit, approvedCredit: pricing.approvedCredit });
+  print({ ...plan, pricingBasis: pricing.pricingBasis, estimatedCredit, approvedCredit: pricing.approvedCredit,
+    budget: 'one shared SQL estimated admission ledger; not a hard provider billing cap' });
 
   let estimatedSpent = 0;
   for (const model of models) {
@@ -75,7 +96,7 @@ async function main() {
     for (const test of cases) {
       if (estimatedSpent + quoteCase(model, test) > pricing.approvedCredit) throw new Error('PILOT_ESTIMATE_EXCEEDS_BUDGET');
       const fields = Object.keys(test.expected);
-      const result = await provider.generateStructured({
+      const result = await session.campaign.generate(test.id, provider, {
         task: test.id, systemPrompt: test.instruction, input: test.input,
         schemaName: 'PilotAnswer', modelOptions: { maxOutputTokens, temperature: 0 },
         outputSchema: {
@@ -97,11 +118,12 @@ async function main() {
       if (estimatedSpent > pricing.approvedCredit) throw new Error('PILOT_ESTIMATE_EXCEEDS_BUDGET');
     }
   }
+  } finally { await session.close(); }
 }
 
 void main().catch((error: unknown) => {
   const safe = ['INVALID_PILOT_USAGE', 'MISSING_LOCAL_KEY', 'INVALID_PILOT_PRICING', 'PILOT_QUOTE_EXCEEDS_BUDGET', 'PILOT_MODEL_NOT_ADVERTISED', 'PILOT_MISSING_USAGE', 'PILOT_ESTIMATE_EXCEEDS_BUDGET'];
-  const code = error instanceof Error && safe.includes(error.message) ? error.message : aiErrorCode(error);
+  const code = campaignErrorCode(error) ?? (error instanceof Error && safe.includes(error.message) ? error.message : aiErrorCode(error));
   process.stderr.write(JSON.stringify({ code, ...(error instanceof AiProviderError && error.status ? { status: error.status } : {}) }) + '\n');
   process.exitCode = 1;
 });

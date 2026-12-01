@@ -230,6 +230,7 @@ export class AiGenerationService {
     });
     // The instructor UI echoes this back on confirm so a reviewed draft can be
     // published against the exact template revision it was generated from.
+    await this.ai.acceptReadOnlyOutcome?.(run.id);
     return { draft: data, warnings, run, templateVersion: snapshot?.version ?? null };
   }
 
@@ -665,6 +666,7 @@ export class AiGenerationService {
     ctx: ActorContext,
   ): Promise<void> {
     let data: SprintPlan | undefined;
+    let aiRunId:string|undefined;
     let failure: { code: string; message: string } | undefined;
     try {
       const result = await this.runGeneration(project, session, members, slots, technologies, snapshot, {
@@ -674,6 +676,7 @@ export class AiGenerationService {
         actorId: ctx.actorId,
       });
       data = result.data;
+      aiRunId=result.run.id;
     } catch (err) {
       const response = err instanceof ServiceUnavailableException ? err.getResponse() : null;
       const code = response && typeof response === 'object' && 'code' in response ? String(response.code) : aiErrorCode(err);
@@ -701,6 +704,7 @@ export class AiGenerationService {
           failure = { code: 'GENERATION_CONTEXT_CHANGED', message: 'Session dates, state, template or team changed during generation. Review the session before retrying.' };
         }
       }
+      if(!failure){try{await this.ai.guardDomainCommit?.(em,aiRunId);}catch(error){failure={code:aiErrorCode(error),message:'AI execution was cancelled, expired or superseded before saving the draft.'};}}
       await repo.update(row.id, failure
         ? { status: 'failed', errorJson: JSON.stringify(failure), draftJson: null }
         : { status: 'ready', draftJson: JSON.stringify(data), errorJson: null });

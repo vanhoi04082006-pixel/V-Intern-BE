@@ -43,7 +43,12 @@ export class AgentRuntimeService implements OnModuleInit, OnModuleDestroy {
     return row;
   }
   async get(actor: string, id: string) { return this.view(await this.knowledgeRun(actor, id)); }
-  async cancel(actor: string, id: string) { await this.knowledgeRun(actor, id); return this.view(await this.state.cancel(actor, id)); }
+  async cancel(actor: string, id: string) {
+    await this.knowledgeRun(actor, id);
+    const cancelled=await this.state.cancel(actor,id);
+    if(cancelled.status==='cancelled')await this.ai.cancelExecution?.(actor,id);
+    return this.view(cancelled);
+  }
   private view(row: AgentRunRecord) {
     return { id: row.id, requestId: row.requestId, agentId: row.agentId, agentVersion: row.agentVersion, status: row.status, steps: row.stepCount, attempts: row.attempts,
       inputTokens: row.inputTokens, outputTokens: row.outputTokens, errorCode: row.errorCode, retryable: row.retryable,
@@ -62,19 +67,24 @@ export class AgentRuntimeService implements OnModuleInit, OnModuleDestroy {
     const heartbeat = setInterval(() => { void this.state.heartbeat(lease, 60000).catch(() => undefined); }, 10000); heartbeat.unref();
     const began = Date.now();
     try {
+      const execution=await this.ai.prepareExecution?.({feature:'agent.knowledge-assistant',userId:actor,resourceType:'agent_run',resourceId:id,promptVersion:row.promptVersion,
+        routingPolicy:policy,request:{task:'knowledge-agent-decision',systemPrompt:KNOWLEDGE_ASSISTANT_PROMPT,input:{question:input.question,roleCode:input.roleCode??null},schemaName:'AgentDecision',validate:raw=>raw}});
+      await this.ai.bindExecution?.(execution,id,new Date(row.deadlineAt),lease.owner);
+      if(execution){execution.agentId=knowledgeAssistant.id;execution.strategy='agentic';}
       await this.telemetry.record(id, 'started', { promptVersion: row.promptVersion, policyVersion: row.policyVersion, status: 'running' });
       const saver = new SqlAgentCheckpointer(this.state, lease), config = { configurable: { thread_id: id }, recursionLimit: budget.maxSteps + 2 };
       const builder = new StateGraph(graphState)
         .addNode('decide', async (data, options) => {
-          await this.tools.authorize(actor, input.roleCode);
+          await this.tools.revalidate(actor,input.roleCode,data.observations);
           const modelInput = { question: data.question, observations: data.observations };
           const decide = async (systemPrompt: string, promptVersion: string, maxRetries: number) => {
+             await this.ai.consumeExecution?.(execution,'step');
             options?.signal?.throwIfAborted();
             // Each attempt gets its own durable step and token reservation.
             const reservation = (Buffer.byteLength(systemPrompt + JSON.stringify(modelInput), 'utf8') + budget.maxOutputTokens) * (maxRetries + 1);
             await this.state.consume(lease, budget, reservation);
             return this.ai.generateStructuredWithRun({ feature: 'agent.knowledge-assistant', userId: actor, resourceType: 'agent_run', resourceId: id,
-              promptVersion, maxRetries, signal: options?.signal, request: { task: 'knowledge-agent-decision', systemPrompt,
+              promptVersion, maxRetries, execution, signal: options?.signal, request: { task: 'knowledge-agent-decision', systemPrompt,
                 input: modelInput, schemaName: 'AgentDecision', outputSchema: agentDecisionJsonSchema, validate: validateAgentDecision, modelOptions: { temperature: 0.1, maxOutputTokens: budget.maxOutputTokens } } });
           };
           let result;
@@ -90,13 +100,14 @@ export class AgentRuntimeService implements OnModuleInit, OnModuleDestroy {
           return { decision: validateAgentDecision(result.data) };
         })
         .addNode('read', async data => {
+          await this.ai.consumeExecution?.(execution,'tool');
           if (data.observations.length >= budget.maxToolCalls) throw new AgentRuntimeError('AGENT_TOOL_BUDGET');
           await this.state.consume(lease, budget, 0);
           const observation = await this.tools.invoke(lease, input.roleCode, data.decision, `decision-${data.observations.length + 1}`);
           await this.telemetry.record(id, 'tool', { evidenceCount: observation.evidence.length, knowledgeHashes: observation.evidence.map(item => item.sha256) });
           return { observations: [...data.observations, observation] };
         })
-        .addNode('finish', data => ({ answer: groundedOutput(data.decision, data.observations) }))
+        .addNode('finish', async data => {await this.tools.revalidate(actor,input.roleCode,data.observations);return {answer:groundedOutput(data.decision,data.observations)};})
         .addEdge(START, 'decide').addConditionalEdges('decide', data => data.decision.action === 'tool' ? 'read' : 'finish', ['read', 'finish'])
         .addEdge('read', 'decide').addEdge('finish', END);
       const graph = builder.compile({ checkpointer: saver });
@@ -110,7 +121,8 @@ export class AgentRuntimeService implements OnModuleInit, OnModuleDestroy {
           }, Math.max(1, Math.min(budget.maxDurationMs, new Date(row.deadlineAt).getTime() - Date.now()))).then(resolve, reject);
         });
       });
-      await this.state.complete(lease, output.answer);
+      await this.tools.revalidate(actor,input.roleCode,output.observations);
+      await this.state.complete(lease, output.answer,execution);
       await this.telemetry.record(id, 'succeeded', { status: 'succeeded', latencyMs: Date.now() - began });
     } catch (error) {
       const current = await this.state.get(actor, id);

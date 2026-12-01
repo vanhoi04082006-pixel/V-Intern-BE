@@ -1,5 +1,6 @@
 import { AiGenerationService } from './ai-generation.service';
 import { InternshipSession } from '../sessions/entities/internship-session.entity';
+import {AiRunInterruptedError}from'../ai/ai-errors';
 
 describe('AI detached completion lifecycle', () => {
   it('provides public implementation contracts and commands to the task-guide generator without private assessment data', () => {
@@ -25,8 +26,9 @@ describe('AI detached completion lifecycle', () => {
     const audit = { record: jest.fn(async () => undefined) };
     const service = Object.create(AiGenerationService.prototype);
     Object.assign(service, { batches, dataSource: { transaction: async (fn: (v: unknown) => unknown) => fn(em) }, audit,
+      ai:{guardDomainCommit:jest.fn().mockResolvedValue(undefined)},
       logger: { warn: jest.fn(), error: jest.fn() }, memberContext: jest.fn(async () => []),
-      runGeneration: jest.fn(async () => ({ data: { sprints: [] } })) });
+      runGeneration: jest.fn(async () => ({ data: { sprints: [] },run:{id:'synthetic-ai-run'} })) });
     return { service, session, row, batches, audit, update };
   }
 
@@ -51,6 +53,12 @@ describe('AI detached completion lifecycle', () => {
     await f.service.runDetachedGeneration(f.row, {}, f.session, [], [], [], null, {}, {});
     expect(f.update).toHaveBeenCalledWith(f.row.id, expect.objectContaining({ status: 'ready' }));
     expect(f.update).not.toHaveBeenCalledWith(f.row.id, expect.objectContaining({ status: 'failed' }));
+  });
+  it('persists a controlled failure rather than a ready draft when execution cancellation wins',async()=>{
+    const f=fixture();f.service.ai.guardDomainCommit.mockRejectedValueOnce(new AiRunInterruptedError());
+    await f.service.runDetachedGeneration(f.row,{},f.session,[],[],[],null,{},{});
+    expect(f.update).toHaveBeenCalledWith(f.row.id,expect.objectContaining({status:'failed',errorJson:expect.stringContaining('AI_RUN_INTERRUPTED')}));
+    expect(f.update).not.toHaveBeenCalledWith(f.row.id,expect.objectContaining({status:'ready'}));
   });
 
   it('rejects a late draft generated for outdated session dates', async () => {

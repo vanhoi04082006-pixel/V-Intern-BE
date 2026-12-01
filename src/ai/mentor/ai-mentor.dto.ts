@@ -40,6 +40,12 @@ export class CreateAiMentorConversationDto {
 }
 
 export class SendAiMentorMessageDto {
+  @ApiPropertyOptional({description:'Stable identity of this send intent; optional for existing clients.'})
+  @IsOptional() @IsString() @Length(1,128)
+  requestId?:string;
+  @ApiPropertyOptional({description:'Reattach to an existing saved user turn without silently resending it.'})
+  @IsOptional() @IsUUID()
+  retryMessageId?:string;
   @IsOptional() @IsUUID() taskId?: string;
   @ApiProperty({ minLength: 1, maxLength: 8000, description: 'The intern question (plain text)' })
   @IsString()

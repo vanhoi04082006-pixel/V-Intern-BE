@@ -224,15 +224,17 @@ export class EvaluationAssistanceService {
     }
 
     // ── Append-only persistence (spec 25) + audit ────────────────────────
-    const row = await this.suggestions.save(
-      this.suggestions.create({
+    const row = await this.dataSource.transaction(async em=>{
+      await this.aiService.guardDomainCommit?.(em,runId);
+      const repo=em.getRepository(EvaluationAiSuggestion);
+      return repo.save(repo.create({
         evaluationId: evaluation.id,
         aiRunId: runId,
         promptVersion: EVALUATION_ASSISTANCE_PROMPT_VERSION,
         status: 'generated' as const,
         suggestionJson: JSON.stringify(suggestion),
-      }),
-    );
+      }));
+    });
     await this.auditService.record({
       actorId: principal.userId,
       action: 'ai_evaluation.suggestion_generated',

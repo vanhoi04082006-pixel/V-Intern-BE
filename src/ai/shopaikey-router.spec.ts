@@ -46,15 +46,21 @@ describe('ShopAIKey per-agent routing', () => {
   });
 
   it('allows extra gateway time for interview coordination without changing the fast model or CV analysis timeout', async () => {
-    const timeout = jest.spyOn(AbortSignal, 'timeout');
-    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-      Response.json({ choices: [{ finish_reason: 'stop', message: { content: '{}' } }] }));
-    const { router } = gateway();
-    await router.resolve('interview-coordinator', actor, request, false).generateStructured(request);
-    await router.resolve('cv-analyst', actor, request, false).generateStructured(request);
-    expect(timeout.mock.calls).toEqual([[30_000], [15_000]]);
-    expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).model))
-      .toEqual(['gpt-4.1-nano', 'gpt-4.1-nano']);
+    jest.useFakeTimers();
+    try {
+      const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => new Promise((_resolve,reject)=>{
+        init?.signal?.addEventListener('abort',()=>reject(init.signal?.reason),{once:true});
+      }));
+      const { router } = gateway();
+      const coordinator=router.resolve('interview-coordinator',actor,request,false).generateStructured(request);
+      const coordinatorResult=expect(coordinator).rejects.toMatchObject({code:'AI_PROVIDER_TIMEOUT',timeoutMs:30000});
+      await jest.advanceTimersByTimeAsync(15000);expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(false);
+      await jest.advanceTimersByTimeAsync(15000);await coordinatorResult;
+      const analyst=router.resolve('cv-analyst',actor,request,false).generateStructured(request);
+      const analystResult=expect(analyst).rejects.toMatchObject({code:'AI_PROVIDER_TIMEOUT',timeoutMs:15000});
+      await jest.advanceTimersByTimeAsync(15000);await analystResult;
+      expect(fetch.mock.calls.map(([,init])=>JSON.parse(String(init?.body)).model)).toEqual(['gpt-4.1-nano','gpt-4.1-nano']);
+    } finally {jest.useRealTimers();}
   });
 
   describe.each([
@@ -122,7 +128,7 @@ describe('ShopAIKey per-agent routing', () => {
     const input = { ...request, modelOptions: { temperature: 0.2 }, observeUsage, validate: () => { throw new Error('schema rejected'); } };
     await expect(router.resolve('code-reviewer', actor, input, true).generateStructured(input)).rejects.toThrow('schema rejected');
     expect(value()).toBe(158);
-    expect(observeUsage).toHaveBeenCalledWith({ inputTokens: 10, outputTokens: 25 });
+    expect(observeUsage).toHaveBeenCalledWith({ inputTokens: 10, outputTokens: 25,actualModel:'gpt-5-mini' });
     const payload = JSON.parse(String(fetch.mock.calls[0][1]?.body));
     expect(payload).toMatchObject({ model: 'gpt-5-mini', max_completion_tokens: 64, reasoning_effort: 'low' });
     expect(payload).not.toHaveProperty('temperature');
