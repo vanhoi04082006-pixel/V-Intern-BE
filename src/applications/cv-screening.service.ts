@@ -67,6 +67,7 @@ export class CvScreeningService {
     const source = await this.storage.extract(file.buffer, file.mimetype, file.originalname);
     try {
       const report = await this.evaluate(actor, roundId, policy, file.buffer, source.format, source.segments);
+      await this.ai.acceptReadOnlyOutcome?.(report.runId);
       return { score: report.score, assessments: report.assessments };
     } catch (error) {
       if (error instanceof ServiceUnavailableException) throw error;
@@ -88,6 +89,7 @@ export class CvScreeningService {
         await em.query("UPDATE cv_applications SET status='queued',workerAttempts=0,leaseToken=NULL,leaseUntil=NULL,lastCode=NULL WHERE id=@0", [app.id]);
         return 'stale';
       }
+      await this.ai.guardDomainCommit?.(em,report.runId);
       await em.query('INSERT INTO cv_screening_reports(applicationId,revision,rubricVersion,aiRunId,score,report) VALUES(@0,@1,@2,@3,@4,@5)', [app.id, app.revision, policy.version, report.runId, report.score, JSON.stringify(report.assessments)]);
       if (decision === 'cv_rejected') await this.reject(em, app, policy, report.score!, report.assessments, actor);
       return decision;

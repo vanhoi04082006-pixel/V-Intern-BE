@@ -208,8 +208,9 @@ export class ReplacementAdviceService {
             "Bằng chứng hoặc danh sách ứng viên đã thay đổi. Hãy yêu cầu đề xuất mới trước khi xem xét thay.",
         });
     }
-    await this.db.transaction((em) =>
-      this.ledger.event(em, {
+    await this.db.transaction(async(em) =>{
+      if(aiRunId)await this.ai.guardDomainCommit?.(em,aiRunId);
+      return this.ledger.event(em, {
         id,
         sessionId,
         internId: source.context.internId,
@@ -225,8 +226,8 @@ export class ReplacementAdviceService {
           aiRunId,
           advice,
         },
-      }),
-    );
+      });
+    });
     return {
       id,
       aiRunId,

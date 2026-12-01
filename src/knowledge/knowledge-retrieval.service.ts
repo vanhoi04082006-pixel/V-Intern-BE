@@ -9,7 +9,7 @@ import { RecruitmentProfile } from '../recruitment/entities/recruitment-profile.
 import { InterviewSession } from '../recruitment/entities/interview-session.entity';
 import { CareerRole } from '../career-roles/entities/career-role.entity';
 import type { KnowledgeSnapshot } from './knowledge.contracts';
-import { allowedKnowledge, packKnowledge, retrievalPolicy, retrievalQuery, type KnowledgeConsumer, type RetrievalCandidate, type RetrievalPolicy } from './knowledge-retrieval.policy';
+import { allowedKnowledge, packKnowledge, retrievalPolicy, retrievalQuery, RETRIEVAL_POLICY_VERSION, type KnowledgeConsumer, type RetrievalCandidate, type RetrievalPolicy } from './knowledge-retrieval.policy';
 
 export interface KnowledgeTarget { projectId?: string; interviewId?: string; roleCode?: string }
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value);
@@ -76,6 +76,30 @@ export class KnowledgeRetrievalService {
   async search(actorId: string, consumer: KnowledgeConsumer, target: KnowledgeTarget, query: string) {
     const scope = await this.resolve(actorId, consumer, target);
     return this.searchAuthorizedScope(scope, query);
+  }
+  /** A checkpoint is evidence of a prior read, never a permanent grant to replay its content. */
+  async revalidateAuthorizedScope({policy,roleCodes}:{policy:RetrievalPolicy;roleCodes:string[]},bundles:readonly {policyVersion:string;items:readonly {code:string;version:number;sha256:string}[]}[]):Promise<void>{
+    const stale=():never=>{throw new ForbiddenException({code:'KNOWLEDGE_CONTEXT_STALE',message:'Tri thức đã thay đổi quyền hoặc phiên bản. Cần yêu cầu mới với ngữ cảnh hiện tại.'});};
+    const requested=new Map<string,{code:string;version:number;sha256:string}>();
+    for(const bundle of bundles){
+      if(bundle.policyVersion!==RETRIEVAL_POLICY_VERSION||!Array.isArray(bundle.items)||bundle.items.length>40)stale();
+      for(const item of bundle.items){
+        if(!item||typeof item.code!=='string'||item.code.length<1||item.code.length>80||!Number.isSafeInteger(item.version)||item.version<1||!/^[a-f0-9]{64}$/.test(item.sha256))stale();
+        const old=requested.get(item.code);if(old&&(old.version!==item.version||old.sha256!==item.sha256))stale();
+        requested.set(item.code,{code:item.code,version:item.version,sha256:item.sha256});
+      }
+    }
+    if(requested.size>40)stale();if(!requested.size)return;
+    const rows:Array<{id:string;code:string;version:number;sha256:string;snapshotJson:string}>=await this.db.query(`SELECT e.id,e.code,e.version,r.sha256,r.snapshotJson
+      FROM OPENJSON(@0) WITH(code nvarchar(80),version int,sha256 varchar(64)) wanted
+      JOIN knowledge_entries e ON e.code=wanted.code AND e.version=wanted.version AND e.status='published'
+      JOIN knowledge_revisions r ON r.entryId=e.id AND r.version=e.version AND r.sha256=wanted.sha256`,[JSON.stringify([...requested.values()])]);
+    if(rows.length!==requested.size)stale();
+    for(const row of rows){
+      const expected=requested.get(row.code);if(!expected||row.version!==expected.version||row.sha256!==expected.sha256||createHash('sha256').update(row.snapshotJson,'utf8').digest('hex')!==row.sha256)stale();
+      let snapshot:KnowledgeSnapshot;try{snapshot=JSON.parse(row.snapshotJson)as KnowledgeSnapshot;}catch{stale();}
+      if(!allowedKnowledge({...row,score:0,snapshot:snapshot!},policy,roleCodes))stale();
+    }
   }
   /** Server-only port: business workflow has already revalidated actor/resource; never expose scope as HTTP/model arguments. */
   async searchAuthorizedScope({ policy, roleCodes }: { policy: RetrievalPolicy; roleCodes: string[] }, query: string) {

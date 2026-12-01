@@ -250,6 +250,7 @@ export class CodeReviewService {
           [reviewId, leaseId],
         );
         if (!lease.length) throw new ConflictException('Lượt chấm đã được thay thế.');
+        await this.ai.guardDomainCommit?.(em,output.run.id);
         await em.query(
           "UPDATE submission_code_reviews SET status=@2,resultJson=@3,aiRunId=@4,completedAt=SYSUTCDATETIME() WHERE id=@0 AND leaseId=@1 AND status='running'",
           [

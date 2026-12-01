@@ -74,6 +74,7 @@ export class InterviewFollowUpService {
       });
       await this.db.transaction(async em => {
         await this.lockCurrent(em, userId, sessionId, prior.id);
+        await this.ai.guardDomainCommit?.(em,result.run.id);
         await em.query('UPDATE interview_conversation_turns SET followUpStatus=@2,followUpPrompt=@3,followUpAiRunId=@4,followUpErrorCode=NULL WHERE questionId=@0 AND followUpLeaseId=@1', [prior.id, lease, result.data.needsFollowUp ? 'ready' : 'skipped', result.data.needsFollowUp ? stripLeadingGreeting(result.data.message) : null, result.run.id]);
       });
       return result.data.needsFollowUp;

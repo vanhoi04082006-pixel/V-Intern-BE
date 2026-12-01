@@ -1,7 +1,17 @@
 import { IntakeAgents } from './intake-agents.service';
 import { AiService } from '../ai/ai.service';
+import type {AiInvocation}from'../ai/ai-invocation';
+import {AiExecutionService}from'../ai/execution/ai-execution.service';
+import {ConfigService}from'@nestjs/config';
 
 describe('CV Agent citation recovery', () => {
+  it('shares the exact execution root across the manual CV citation repair',async()=>{
+    const execution=new AiExecutionService(new ConfigService()),roots:unknown[]=[],values=[invalid,selected];
+    const generate=jest.fn(async(params:AiInvocation<unknown>)=>{roots.push(await execution.prepare(params));return {data:params.request.validate(values.shift()),run:{id:'fixture-run'}};});
+    const agent=new IntakeAgents({generateStructuredWithRun:generate}as unknown as AiService);
+    await expect(agent.analyze('actor','application',1,segments)).resolves.toEqual(valid);
+    expect(generate).toHaveBeenCalledTimes(2);expect(roots[1]).toBe(roots[0]);
+  });
   const segments = [{ ref: 'page:1', text: 'Built React applications with TypeScript.' }];
   const valid = { confidence: 0.8, missing: [], facts: [{ skill: 'React', ref: 'page:1', quote: segments[0].text }] };
   const selected = { confidence: 0.8, missing: [], facts: [{ skill: 'React', evidenceIndex: 0 }] };

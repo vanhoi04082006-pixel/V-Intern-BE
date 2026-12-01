@@ -1,7 +1,12 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Optional } from "@nestjs/common";
+import { ConfigService } from '@nestjs/config';
+import { earliestFeasibleSlot } from '../ai/execution/execution-strategy';
 import { z } from "zod";
 import { AiService } from "../ai/ai.service";
 import { AiInvalidResponseError } from "../ai/ai-errors";
+import type {EntityManager}from'typeorm';
+import type {AiExecutionEnvelope}from'../ai/execution/execution-contracts';
+import type {AiInvocation}from'../ai/ai-invocation';
 import {
   CvFacts,
   CvSegment,
@@ -29,7 +34,8 @@ export interface AvailableSlot {
 }
 @Injectable()
 export class IntakeAgents {
-  constructor(private readonly ai: AiService) {}
+  private readonly outcomes=new WeakMap<object,string>();
+  constructor(private readonly ai: AiService,@Optional() private readonly config?:ConfigService) {}
   private async invoke<T>(
     feature: string,
     actor: string,
@@ -40,9 +46,9 @@ export class IntakeAgents {
     outputSchema: Record<string, unknown>,
     promptVersion = `${feature}-v1`,
     maxOutputTokens = 6000,
+    root?:{execution?:AiExecutionEnvelope},
   ) {
-    return (
-      await this.ai.generateStructuredWithRun({
+    const invocation:AiInvocation<T>={
         feature,
         userId: actor,
         actorId: actor,
@@ -53,6 +59,7 @@ export class IntakeAgents {
         resourceType: "cv_application",
         resourceId: id,
         promptVersion,
+        execution:root?.execution,
         request: {
           task: feature,
           systemPrompt: `${prompt}\n${system}`,
@@ -62,9 +69,14 @@ export class IntakeAgents {
           validate,
           modelOptions: { temperature: 0.1, maxOutputTokens, thinkingLevel: 'low' },
         },
-      })
-    ).data;
+      };
+    try{
+      const result=await this.ai.generateStructuredWithRun(invocation);
+      if(result.data&&typeof result.data==='object'&&result.run?.id)this.outcomes.set(result.data,result.run.id);
+      return result.data;
+    }finally{if(root)root.execution=invocation.execution;}
   }
+  async guardCommit(em:EntityManager,value:object){await this.ai.guardDomainCommit?.(em,this.outcomes.get(value));}
   async analyze(
     actor: string,
     id: string,
@@ -73,6 +85,7 @@ export class IntakeAgents {
     processingAttempt = 0,
   ): Promise<CvFacts> {
     const evidence = cvEvidenceLines(segments);
+    const root:{execution?:AiExecutionEnvelope}={};
     const contextEvidence = evidence.map(({ text }, evidenceIndex) => ({ evidenceIndex, text }));
     // Retry only invalid output, using the same server-owned evidence.
     for (let citationRepairAttempt = 0; citationRepairAttempt < 2; citationRepairAttempt++) {
@@ -88,6 +101,7 @@ export class IntakeAgents {
           cvFactSelectionSchema,
           "cv-analysis-v3",
           2000,
+          root,
         );
       } catch (error) {
         const invalidOutput = error instanceof z.ZodError || error instanceof AiInvalidResponseError ||
@@ -113,6 +127,7 @@ export class IntakeAgents {
     }));
     const roleCodes = contextRoles.map((role) => role.code);
     const lastFactIndex = Math.max(0, facts.facts.length - 1);
+    const root:{execution?:AiExecutionEnvelope}={};
     const system = `Sao chép nguyên code của một vai trò đang tuyển khi bằng chứng phù hợp. factIndexes chỉ chứa chỉ số nguyên từ 0 đến ${lastFactIndex} trong facts.facts và phải có ít nhất một chỉ số nếu chọn vai trò. confidence là số từ 0 đến 1. Nếu thiếu căn cứ, trả roleCode=null và factIndexes=[]. Nêu lý do ngắn gọn dựa trên bằng chứng. Không phân loại dựa trên tuổi/giới tính/tên/email.`;
     const requestMatch = (matchRepairAttempt: number) => this.invoke(
       "cv-role-match",
@@ -133,6 +148,7 @@ export class IntakeAgents {
         additionalProperties: false,
       },
       "cv-role-match-v2",
+      6000,root,
     );
     try {
       return await requestMatch(0);
@@ -151,6 +167,10 @@ export class IntakeAgents {
     slots: AvailableSlot[],
     processingAttempt = 0,
   ) {
+    if(this.config?.get<string>('AI_COORDINATOR_DETERMINISTIC_ENABLED')==='true'&&this.config.get<string>('AI_COORDINATOR_POLICY_APPROVAL')==='earliest-feasible-v1'){
+      const slot=earliestFeasibleSlot(slots,new Date());
+      return Promise.resolve({slotId:slot?.id??null,reason:slot?'Chọn lịch khả dụng sớm nhất theo quy tắc đã duyệt.':'Chưa có lịch khả dụng trong danh sách được cấp.'});
+    }
     const schema = z
       .object({
         slotId: z.string().uuid().nullable(),
@@ -180,6 +200,6 @@ export class IntakeAgents {
         },
         required: ["slotId", "reason"],
       },
-    );
+    ).then(async value=>{await this.ai.acceptReadOnlyOutcome?.(this.outcomes.get(value));return value;});
   }
 }
