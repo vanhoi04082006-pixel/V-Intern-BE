@@ -12,7 +12,7 @@ export class AddMentorGenerationOrdering1795996800200 implements MigrationInterf
     await q.query(`ALTER TABLE ai_mentor_messages ADD
       messageSeq int NULL, replyToMessageId uniqueidentifier NULL,
       requestId nvarchar(128) COLLATE Latin1_General_100_BIN2 NULL,
-      requestHash char(64) NULL, generationState nvarchar(16) NULL,
+      requestHash nvarchar(64) NULL, generationState nvarchar(16) NULL,
       generation int NULL, generationDeadline datetime2 NULL,
       generationErrorCode nvarchar(64) NULL, responseMetadataJson nvarchar(max) NULL`);
     await q.query(`ALTER TABLE ai_mentor_messages ADD CONSTRAINT CK_mentor_generation_state

@@ -47,7 +47,7 @@ export class AiMentorOrderedMessage extends AiMentorMessage {
   @Column('nvarchar', { length: 128, nullable: true })
   requestId!: string | null;
 
-  @Column('char', { length: 64, nullable: true })
+  @Column('nvarchar', { length: 64, nullable: true })
   requestHash!: string | null;
 
   @Column('nvarchar', { length: 16, nullable: true })
