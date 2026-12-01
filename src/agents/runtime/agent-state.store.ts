@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { createHash, randomUUID } from 'crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { AgentRuntimeError } from '../contracts/agent-errors';
+import type {AiExecutionEnvelope} from '../../ai/execution/execution-contracts';
 
 export interface AgentRunRecord {
   id: string;actorId: string;requestId: string;requestHash: string;agentId: string;agentVersion: string;promptVersion: string;policyVersion: string;
@@ -91,10 +92,16 @@ export class AgentStateStore {
       return result;
     });
   }
-  async complete(lease: AgentLease,output: unknown) {
+  async complete(lease: AgentLease,output: unknown,execution?:AiExecutionEnvelope) {
     const outputJson = json(output,64000);
     await this.db.transaction(async em => {
       await this.assertLease(lease,em);
+      if(execution&&execution.mode!=='off'){
+        const [root]:Array<{generation:number;status:string;cancelRequestedAt:Date|null;expired:number}>=await em.query('SELECT generation,status,cancelRequestedAt,CASE WHEN deadlineAt<=SYSUTCDATETIME() THEN 1 ELSE 0 END expired FROM ai_executions WITH(UPDLOCK,HOLDLOCK) WHERE id=@0',[execution.executionId]);
+        if(!root||root.generation!==execution.leaseGeneration||root.status!=='active'||root.cancelRequestedAt||root.expired)fail('AGENT_LEASE_LOST');
+        const status=execution.agentId&&execution.agentId!=='knowledge-assistant'?'validated':'committed';
+        await em.query('UPDATE ai_executions SET status=@1,updatedAt=SYSUTCDATETIME() WHERE id=@0',[execution.executionId,status]);
+      }
       await em.query("UPDATE agent_runs SET status='succeeded',outputJson=@1,leaseOwner=NULL,leaseExpiresAt=NULL,updatedAt=SYSUTCDATETIME() WHERE id=@0",[lease.runId,outputJson]);
     });
   }

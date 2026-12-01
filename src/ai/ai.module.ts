@@ -14,6 +14,16 @@ import { AgentPersistenceModule } from '../agents/persistence.module';
 import { BusinessAgentEngine } from '../agents/runtime/business-agent-engine';
 import { BusinessAgentScope } from '../agents/runtime/business-agent-scope.service';
 import { ShopAiKeyRouter } from './shopaikey-router';
+import { AiExecutionService } from './execution/ai-execution.service';
+import { SqlAiLedger } from './execution/sql-ai-ledger';
+import { AI_LEDGER } from './execution/execution-contracts';
+import { ExecutionStrategyPolicy } from './execution/execution-strategy';
+import { AiOperationsService } from './operations/ai-operations.service';
+import { AiOperationsController } from './operations/ai-operations.controller';
+import { AiGovernanceService } from './governance/ai-governance.service';
+import { AiGovernanceController } from './governance/ai-governance.controller';
+import {AiAccountingService} from './operations/ai-accounting.service';
+import {AiAccountingController} from './operations/ai-accounting.controller';
 
 /**
  * AI CORE module (Phase 4, spec 21/23/25).
@@ -60,8 +70,8 @@ const AiProviderTokenProvider: Provider = {
 
 @Module({
   imports: [RbacModule, KnowledgeModule, AgentPersistenceModule, TypeOrmModule.forFeature([AiRun])],
-  controllers: [AiRuntimeController],
-  providers: [AiRuntimeService, AiProviderTokenProvider, BusinessAgentScope, BusinessAgentEngine, AiService],
+  controllers: [AiRuntimeController,AiOperationsController,AiGovernanceController,AiAccountingController],
+  providers: [AiRuntimeService, AiProviderTokenProvider, BusinessAgentScope, BusinessAgentEngine, SqlAiLedger, { provide: AI_LEDGER, useExisting: SqlAiLedger }, AiExecutionService, ExecutionStrategyPolicy, AiOperationsService, AiAccountingService,AiGovernanceService,AiService],
   exports: [AiService],
 })
 export class AiModule {}

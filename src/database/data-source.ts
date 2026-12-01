@@ -1,4 +1,8 @@
 import { CreateApplications1763241600000 } from './migrations/1763241600000-CreateApplications';
+import { CreateAiExecutionLedger1795996800100 } from './migrations/1795996800100-CreateAiExecutionLedger';
+import { AddMentorGenerationOrdering1795996800200 } from './migrations/1795996800200-AddMentorGenerationOrdering';
+import { AddAiDataGovernance1795996800400 } from './migrations/1795996800400-AddAiDataGovernance';
+import { AddSafeAgentEventOutbox1795996800300 } from './migrations/1795996800300-AddSafeAgentEventOutbox';
 import { CvScreeningAndOrientation1793232100000 } from './migrations/1793232100000-CvScreeningAndOrientation';
 import { TrackCvWorkerRecovery1793232200000 } from './migrations/1793232200000-TrackCvWorkerRecovery';
 import { RelaxSlotPreparation1793232300000 } from './migrations/1793232300000-RelaxSlotPreparation';
@@ -123,5 +127,9 @@ export default new DataSource({
     TrackCvWorkerRecovery1793232200000,
     RelaxSlotPreparation1793232300000,
     ReturnAiRejectedSubmissions1793232400000,
+    CreateAiExecutionLedger1795996800100,
+    AddMentorGenerationOrdering1795996800200,
+    AddSafeAgentEventOutbox1795996800300,
+    AddAiDataGovernance1795996800400,
   ],
 });

@@ -84,7 +84,7 @@ export class AiMentorController {
     @Body() dto: SendAiMentorMessageDto,
     @Req() req: Request,
   ) {
-    return this.aiMentorService.sendMessage(userId, id, dto.content, this.ctx(req, userId), dto.taskId);
+    return this.aiMentorService.sendMessage(userId, id, dto.content, this.ctx(req, userId), dto.taskId,{requestId:dto.requestId,retryMessageId:dto.retryMessageId});
   }
 
   @Post('conversations/:id/archive')
@@ -100,4 +100,7 @@ export class AiMentorController {
   ) {
     return this.aiMentorService.archiveConversation(userId, id, this.ctx(req, userId));
   }
+  @Post('conversations/:id/messages/:messageId/cancel')
+  @RequirePermissions('ai.mentor.use')
+  async cancel(@CurrentUser('userId')userId:string,@Param('id',ParseUUIDPipe)id:string,@Param('messageId',ParseUUIDPipe)messageId:string){return this.aiMentorService.cancelGeneration(userId,id,messageId);}
 }

@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional,ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
@@ -16,6 +16,8 @@ import type { AiInvocation, AiOutcome } from './ai-invocation';
 import { businessAgent } from '../agents/definitions/business-agents';
 import { BusinessAgentEngine } from '../agents/runtime/business-agent-engine';
 import { ShopAiKeyRouter } from './shopaikey-router';
+import { AiExecutionService } from './execution/ai-execution.service';
+import { ExecutionStrategyPolicy } from './execution/execution-strategy';
 
 /**
  * AI CORE facade (Phase 4, spec 21/33/39) — the ONLY entry point domain
@@ -42,6 +44,8 @@ export class AiService {
     @Inject(AI_PROVIDER_TOKEN) private readonly provider: AiProvider | ShopAiKeyRouter | null,
     private readonly runtime: AiRuntimeService,
     private readonly business: BusinessAgentEngine,
+    @Optional() private readonly executions?: AiExecutionService,
+    @Optional() private readonly strategies?: ExecutionStrategyPolicy,
   ) {}
 
   get isConfigured(): boolean {
@@ -71,8 +75,14 @@ export class AiService {
     const route = definition?.id ?? (params.feature === 'agent.knowledge-assistant' ? 'knowledge-assistant' : params.feature);
     const actor = params.actorId ?? params.userId;
     const routingPolicy = this.routingPolicy(route, actor);
+    params.routingPolicy = routingPolicy ?? params.routingPolicy;
+    if (this.executions) {
+      params.execution = await this.executions.prepare(params);
+      params.signal = params.signal ? AbortSignal.any([params.signal, params.execution.signal]) : params.execution.signal;
+    }
+    if(params.execution&&definition)params.execution.strategy=this.strategies?.forFeature(params.feature)??'agentic';
     return definition
-      ? this.business.run(definition, { ...params, routingPolicy }, invocation => this.generateRaw(invocation, route, actor))
+      ? this.business.run(definition, { ...params, routingPolicy }, invocation => this.generateRaw({ ...invocation, execution: params.execution }, route, actor))
       : this.generateRaw(params, route, actor);
   }
 
@@ -106,12 +116,17 @@ export class AiService {
       });
       return em.save(row);
     });
+    if(params.execution&&params.execution.mode!=='off')await this.dataSource.query('UPDATE ai_runs SET executionId=@1 WHERE id=@0',[run.id,params.execution.executionId]);
 
     const observed: { usage?: AiTokenUsage } = {};
-    const request = routed ? { ...params.request, observeUsage: (usage: AiTokenUsage) => { observed.usage = usage; } } : params.request;
+    const request = { ...params.request, observeUsage: (usage: AiTokenUsage) => { observed.usage = usage; params.request.observeUsage?.(usage); },
+      ...(params.execution && this.executions ? { execution: { mode: params.execution.mode, root: params.execution,
+        attempt: <R>(descriptor: import('./execution/execution-contracts').AttemptDescriptor, request: import('./ai-provider.interface').AiStructuredRequest<R>, operation: import('./execution/execution-contracts').AttemptOperation<R>) => this.executions!.attempt(params.execution!, descriptor, request, operation) } } : {}) };
     try {
       const result = await withBoundedRetries(
-        () => provider.generateStructured(request, params.signal),
+        attempt => !routed && request.execution
+          ? request.execution.attempt({ provider: provider.name, model: provider.model, phase: attempt ? 'retry' : params.promptVersion.endsWith('-repair1') ? 'repair' : 'initial' }, request, (bounded, signal) => provider.generateStructured(bounded,params.signal?AbortSignal.any([signal,params.signal]):signal))
+          : provider.generateStructured(request, params.signal),
         { signal: params.signal, maxRetries: routed ? 0 : maxRetries },
       );
       params.signal?.throwIfAborted();
@@ -145,6 +160,20 @@ export class AiService {
       throw err;
     }
   }
+
+  /** Server-only root preparation for durable graph decisions; no HTTP DTO exposes these limits. */
+  async prepareExecution<T>(params: AiInvocation<T>) { return this.executions?.prepare(params); }
+
+  async cancelExecution(actorId: string, executionId: string) { await this.executions?.cancel(actorId, executionId); }
+  async guardDomainCommit(em:Pick<import('typeorm').EntityManager,'query'>,runId:string|null|undefined){
+    try{await this.executions?.guardDomainCommit(em,runId);}catch(error){throw new ServiceUnavailableException({code:aiErrorCode(error),message:'The AI execution was cancelled, expired or could not be verified before saving its result.'});}
+  }
+  /** A preview/read-only response is the final output boundary of that feature. */
+  async acceptReadOnlyOutcome(runId:string|undefined){
+    if(this.config.get<string>('AI_EXECUTION_MODE','off')==='enforce')await this.dataSource.transaction(em=>this.guardDomainCommit(em,runId));
+  }
+  async bindExecution(root: import('./execution/execution-contracts').AiExecutionEnvelope | undefined, agentRunId: string, deadline?: Date,leaseOwner?:string) { await this.executions?.bind(root,agentRunId,deadline,leaseOwner); }
+  async consumeExecution(root: import('./execution/execution-contracts').AiExecutionEnvelope | undefined, kind:'step'|'tool') { await this.executions?.consume(root,kind); }
 }
 
 function safeSqlTokens(value: number | null): number | null {

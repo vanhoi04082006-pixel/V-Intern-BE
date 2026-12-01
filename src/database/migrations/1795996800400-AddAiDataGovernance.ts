@@ -1,0 +1,15 @@
+import { MigrationInterface,QueryRunner } from 'typeorm';
+export class AddAiDataGovernance1795996800400 implements MigrationInterface{
+ name='AddAiDataGovernance1795996800400';
+ async up(q:QueryRunner):Promise<void>{
+  await q.query(`CREATE TABLE ai_data_requests(id uniqueidentifier NOT NULL PRIMARY KEY,subjectId uniqueidentifier NOT NULL,dataClass nvarchar(64) NOT NULL,reasonCode nvarchar(32) NOT NULL,policyVersion nvarchar(100) NOT NULL,requestedBy uniqueidentifier NOT NULL,reviewedBy uniqueidentifier NULL,reviewReasonCode nvarchar(64) NULL,status nvarchar(32) NOT NULL,legalHold bit NOT NULL DEFAULT 0,redactedBy uniqueidentifier NULL,redactedAt datetime2 NULL,affectedCount int NULL,createdAt datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),updatedAt datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),CONSTRAINT CK_ai_data_status CHECK(status IN('review_required','approved','rejected','redacted')),CONSTRAINT CK_ai_data_affected CHECK(affectedCount IS NULL OR affectedCount>=0)) `);
+  await q.query('CREATE INDEX IX_ai_data_subject ON ai_data_requests(subjectId,dataClass,status)');
+  await q.query("ALTER TABLE ai_data_requests ADD CONSTRAINT CK_ai_data_independent_review CHECK(status NOT IN('approved','redacted') OR (reviewedBy IS NOT NULL AND reviewedBy<>requestedBy)),CONSTRAINT CK_ai_data_redacted CHECK(status<>'redacted' OR (redactedBy IS NOT NULL AND redactedAt IS NOT NULL AND affectedCount IS NOT NULL))");
+  await q.query(`CREATE TABLE ai_restore_tombstones(id uniqueidentifier NOT NULL PRIMARY KEY,subjectHash varchar(64) NOT NULL,subjectHashKeyId varchar(32) NOT NULL,keyCheck char(64) NOT NULL,dataClass nvarchar(64) NOT NULL,policyVersion nvarchar(100) NOT NULL,requestId uniqueidentifier NOT NULL,createdAt datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),CONSTRAINT UQ_ai_restore_request UNIQUE(requestId),CONSTRAINT FK_ai_restore_request FOREIGN KEY(requestId) REFERENCES ai_data_requests(id))`);
+  await q.query('CREATE INDEX IX_ai_restore_subject ON ai_restore_tombstones(subjectHash,dataClass)');
+  await q.query('CREATE INDEX IX_ai_restore_key ON ai_restore_tombstones(subjectHashKeyId,keyCheck)');
+  await q.query(`CREATE TABLE ai_data_request_events(id uniqueidentifier NOT NULL PRIMARY KEY,requestId uniqueidentifier NOT NULL,actorId uniqueidentifier NOT NULL,eventType nvarchar(32) NOT NULL,reasonCode nvarchar(64) NOT NULL,affectedCount int NULL,createdAt datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),CONSTRAINT FK_ai_data_event_request FOREIGN KEY(requestId) REFERENCES ai_data_requests(id),CONSTRAINT CK_ai_data_event_affected CHECK(affectedCount IS NULL OR affectedCount>=0))`);
+  await q.query('CREATE INDEX IX_ai_data_event_request ON ai_data_request_events(requestId,createdAt,id)');
+ }
+ async down(q:QueryRunner):Promise<void>{await q.query("IF EXISTS(SELECT 1 FROM ai_data_requests) THROW 51000,N'Governance rollback requires audited record preservation',1");await q.query('DROP TABLE ai_data_request_events; DROP TABLE ai_restore_tombstones; DROP TABLE ai_data_requests');}
+}

@@ -11,10 +11,13 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource, Repository } from 'typeorm';
 import { AuditService } from '../../audit/audit.service';
 import { AiService } from '../ai.service';
+import { MentorOrdering, sameMentorId, type MentorSendIdentity, type MentorLease } from './ai-mentor-ordering';
+import { setTimeout as wait } from 'node:timers/promises';
+import { boundedHistory } from '../context/context-budget';
 import { generateWithSchemaRepair } from '../schema-repair';
 import { aiErrorCode } from '../ai-errors';
 import { AiMentorConversation } from './entities/ai-mentor-conversation.entity';
-import { AiMentorMessage } from './entities/ai-mentor-message.entity';
+import { AiMentorMessage, AiMentorOrderedMessage } from './entities/ai-mentor-message.entity';
 import { AiMentorContextService } from './ai-mentor-context.service';
 import {
   AI_MENTOR_PROMPT_VERSION,
@@ -128,16 +131,23 @@ export class AiMentorService {
     const conversation = await this.conversations.findOne({
       where: { id: conversationId },
     });
-    if (!conversation || conversation.userId !== userId) {
+    if (!conversation || !sameMentorId(conversation.userId, userId)) {
       throw notFound('AI_MENTOR_CONVERSATION_NOT_FOUND', 'Conversation not found.');
     }
-    const rows = await this.messages.find({
+    const ordered = MentorOrdering.enabled(this.config);
+    const rows = ordered ? await this.dataSource.transaction((em) => em.getRepository(AiMentorOrderedMessage).find({
+      where: { conversationId: conversation.id },
+      // Historical NULL sequences sort first in SQL Server. New turns use
+      // reserved adjacent slots even if the next user was accepted earlier.
+      order: { messageSeq: 'ASC', createdAt: 'ASC', id: 'ASC' },
+    })) : await this.messages.find({
       where: { conversationId: conversation.id },
       order: { createdAt: 'ASC', id: 'ASC' },
     });
     return {
       conversation: this.toConversationDto(conversation),
       messages: rows.map((m) => this.toMessageDto(m)),
+      ...(ordered ? { orderingEnabled: true } : {}),
     };
   }
 
@@ -155,7 +165,9 @@ export class AiMentorService {
     // produce NO activity/notification — the param stays for API symmetry.
     _ctx: ActorContext,
     taskId?: string,
+    identity: MentorSendIdentity = {},
   ) {
+    if(MentorOrdering.enabled(this.config))return this.sendOrdered(userId,conversationId,content,taskId,identity);
     const maxChars = Math.max(
       1,
       Number(this.config.get<number>('ai.mentorMaxMessageChars', 8000)),
@@ -176,7 +188,7 @@ export class AiMentorService {
         .setLock('pessimistic_write')
         .where('c.id = :id', { id: conversationId })
         .getOne();
-      if (!row || row.userId !== userId) {
+      if (!row || !sameMentorId(row.userId, userId)) {
         throw notFound('AI_MENTOR_CONVERSATION_NOT_FOUND', 'Conversation not found.');
       }
       if (row.status === 'archived') {
@@ -253,6 +265,7 @@ export class AiMentorService {
 
     // ── Step 4: persist the validated assistant message ──────────────────
     const saved = await this.dataSource.transaction(async (em) => {
+      await this.aiService.guardDomainCommit?.(em,runId);
       const assistant = await em.save(
         em.create(AiMentorMessage, {
           conversationId: conversation.id,
@@ -283,14 +296,16 @@ export class AiMentorService {
 
   /** Logical archive (spec 62) — idempotent, never a hard delete. */
   async archiveConversation(userId: string, conversationId: string, ctx: ActorContext) {
-    const conversation = await this.dataSource.transaction(async (em) => {
+    const conversation = MentorOrdering.enabled(this.config)
+      ? await this.archiveOrdered(userId, conversationId)
+      : await this.dataSource.transaction(async (em) => {
       const row = await em
         .getRepository(AiMentorConversation)
         .createQueryBuilder('c')
         .setLock('pessimistic_write')
         .where('c.id = :id', { id: conversationId })
         .getOne();
-      if (!row || row.userId !== userId) {
+      if (!row || !sameMentorId(row.userId, userId)) {
         throw notFound('AI_MENTOR_CONVERSATION_NOT_FOUND', 'Conversation not found.');
       }
       if (row.status === 'active') {
@@ -343,6 +358,75 @@ export class AiMentorService {
     );
   }
 
+  private async propagateCancellation(userId: string, messageIds: string[]): Promise<void> {
+    // The conversation transaction has already fenced commits. A temporary
+    // ledger/provider outage must not undo persisted cancellation or archive.
+    const results = await Promise.allSettled(messageIds.map((id) => this.aiService.cancelExecution?.(userId, id)));
+    if (results.some((result) => result.status === 'rejected')) {
+      this.logger.warn('AI mentor cancellation persisted; provider cancellation observation pending.');
+    }
+  }
+
+  private async archiveOrdered(userId: string, conversationId: string) {
+    const result = await new MentorOrdering(this.dataSource, this.config).cancelDetailed(userId, conversationId, undefined, true);
+    await this.propagateCancellation(userId, result.cancelledMessageIds);
+    return result.conversation;
+  }
+
+  private async sendOrdered(userId:string,conversationId:string,content:string,taskId:string|undefined,identity:MentorSendIdentity){
+    const text=typeof content==='string'?content.trim():'';
+    const max=Math.max(1,Number(this.config.get('ai.mentorMaxMessageChars',8000)));
+    if(!text||text.length>max)throw invalid('AI_MENTOR_MESSAGE_INVALID','Message is empty or exceeds its limit.');
+    const order=new MentorOrdering(this.dataSource,this.config),turn=await order.accept(userId,conversationId,text,taskId,identity),owner=order.newOwner(),until=Date.now()+order.waitMs;
+    let lease:MentorLease|undefined;
+    while(!lease){
+      const result=await order.poll(userId,conversationId,turn.userMessage.id,owner);
+      if(result.kind==='complete'){
+        const meta=JSON.parse(result.assistant.responseMetadataJson??'{"summary":"","followUps":[]}')as{summary:string;followUps:string[]};
+        return {conversation:this.toConversationDto(result.turn.conversation),userMessage:this.toMessageDto(result.turn.userMessage),assistantMessage:this.toMessageDto(result.assistant),...meta};
+      }
+      if(result.kind==='terminal')throw order.stale(result.code,turn.userMessage.id);
+      if(result.kind==='claimed'){lease=result.lease;break;}
+      if(Date.now()>=until)throw order.stale('AI_MENTOR_GENERATION_PENDING',turn.userMessage.id);
+      await wait(order.pollMs);
+    }
+    const controller = new AbortController();
+    let heartbeatPending = false;
+    const heartbeat = setInterval(() => {
+      if (heartbeatPending || controller.signal.aborted) return;
+      heartbeatPending = true;
+      void order.heartbeat(userId, lease!)
+        .then((ok) => { if (!ok) controller.abort(); })
+        .catch(() => controller.abort())
+        .finally(() => { heartbeatPending = false; });
+    }, Math.max(10, Math.floor(order.leaseMs / 3)));
+    heartbeat.unref();
+    try{
+      const facts=taskId?await this.contextService.buildContext(userId,taskId):await this.contextService.buildContext(userId);
+      const history=boundedHistory(await order.history(lease,MAX_HISTORY_MESSAGES),Number.MAX_SAFE_INTEGER,24000).messages;
+      const outcome=await generateWithSchemaRepair(this.aiService,{feature:AI_MENTOR_TASK,userId,resourceType:'ai_mentor_conversation',resourceId:conversationId,promptVersion:AI_MENTOR_PROMPT_VERSION,
+        intentId:turn.userMessage.id,executionSeedId:turn.userMessage.id,executionDeadlineAt:turn.userMessage.generationDeadline!.toISOString(),signal:controller.signal,
+        request:{task:AI_MENTOR_TASK,systemPrompt:buildMentorSystemPrompt(),input:{workspaceFacts:facts,conversationHistory:history,userMessage:text},schemaName:'AiMentorAnswer',outputSchema:MENTOR_OUTPUT_SCHEMA,validate:raw=>validateMentorAnswer(raw,this.maxResponseChars()),modelOptions:{temperature:0.4,maxOutputTokens:4096}}},'Return exactly the original answer/summary/followUps schema. Keep original authority and facts.');
+      if (controller.signal.aborted) throw order.stale('AI_MENTOR_GENERATION_STALE', turn.userMessage.id);
+      const saved=await order.commit(userId,lease,outcome.data,outcome.run.id,async em=>{await this.aiService.guardDomainCommit?.(em,outcome.run.id);});
+      return {conversation:this.toConversationDto(saved.conversation),userMessage:this.toMessageDto(saved.userMessage),assistantMessage:this.toMessageDto(saved.assistant),summary:outcome.data.summary,followUps:outcome.data.followUps};
+    } catch (error) {
+      try { await order.fail(userId, lease, aiErrorCode(error)); }
+      catch { this.logger.warn('AI mentor failure state pending lease recovery.'); }
+      if (controller.signal.aborted) throw order.stale('AI_MENTOR_GENERATION_STALE', turn.userMessage.id);
+      if (error instanceof ConflictException || error instanceof NotFoundException) throw error;
+      throw aiFailure(aiErrorCode(error), 'The AI mentor is temporarily unavailable. Your message was saved.', {
+        userMessageId: turn.userMessage.id,
+      });
+    } finally { clearInterval(heartbeat); }
+  }
+  async cancelGeneration(userId:string,conversationId:string,messageId:string){
+    if(!MentorOrdering.enabled(this.config))throw conflict('AI_MENTOR_ORDERING_DISABLED','Ordered generation is not enabled.');
+    const result=await new MentorOrdering(this.dataSource,this.config).cancelDetailed(userId,conversationId,messageId);
+    await this.propagateCancellation(userId,result.cancelledMessageIds);
+    // A completed turn stays completed if commit won the first row lock.
+    return {status:result.messageState??'unknown'};
+  }
   private toConversationDto(c: AiMentorConversation) {
     return {
       id: c.id,
@@ -361,6 +445,10 @@ export class AiMentorService {
       content: m.content,
       aiRunId: m.aiRunId,
       createdAt: m.createdAt,
+      ...('generationState' in m ? {
+        generationState: (m as AiMentorOrderedMessage).generationState,
+        requestId: (m as AiMentorOrderedMessage).requestId ?? null,
+      } : {}),
     };
   }
 }
