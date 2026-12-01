@@ -1,6 +1,7 @@
 import { DataSource } from 'typeorm';
 import { AiService } from '../ai/ai.service';
 import { InterviewFollowUpService } from './interview-follow-up.service';
+import { AiProviderTimeoutError } from '../ai/ai-errors';
 
 describe('adaptive interview follow-up', () => {
   function harness(status: string | null = null, owner = 'owner', count = 0) {
@@ -11,6 +12,7 @@ describe('adaptive interview follow-up', () => {
       if (sql.includes('SELECT TOP(1) q.id')) return [{ id: 'q1' }];
       if (sql.includes('SELECT t.*')) return [{ questionId: 'q1', prompt: 'Explain API validation', rubricSnapshot: '{}', followUpStatus: state, followUpStartedAt: new Date() }];
       if (sql.startsWith('UPDATE interview_conversation_turns')) state = params[2] as string;
+      if (sql.includes('OUTPUT inserted.questionId')) return [{ questionId: 'q1' }];
       return [];
     });
     const db = { query, transaction: async (f: (em: unknown) => unknown) => f({ query }) };
@@ -46,5 +48,12 @@ describe('adaptive interview follow-up', () => {
     const h = harness();
     await expect(h.service.prepare('foreign', 's1', h.view)).rejects.toThrow();
     expect(h.ai.generateStructuredWithRun).not.toHaveBeenCalled();
+  });
+  it('skips an optional follow-up on provider timeout so the main interview can continue', async () => {
+    const h = harness();
+    h.ai.generateStructuredWithRun.mockRejectedValueOnce(new AiProviderTimeoutError(45000));
+    expect(await h.service.prepare('owner', 's1', h.view)).toBe(false);
+    expect(h.state()).toBe('skipped');
+    expect(h.ai.generateStructuredWithRun).toHaveBeenCalledTimes(1);
   });
 });

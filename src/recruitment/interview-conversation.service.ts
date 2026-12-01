@@ -13,6 +13,7 @@ import {
   openingGreeting,
   stripLeadingGreeting,
   validateInterviewerResponse,
+  canUsePlannedQuestion,
 } from "./conversation-policy";
 import { questionPhase } from "./question-selection";
 import { InterviewFollowUpService } from './interview-follow-up.service';
@@ -210,9 +211,28 @@ export class InterviewConversationService {
         );
       });
     } catch (e) {
+      const code = aiErrorCode(e);
+      if (canUsePlannedQuestion(code)) {
+        try {
+          // The snapshot is the actual approved question, never an invented AI answer.
+          const message = next.position === 1
+            ? `${openingGreeting(view.session.roleCode)} ${next.prompt}`
+            : next.prompt;
+          await this.db.transaction(async (em) => {
+            await this.assertCurrentLocked(em, userId, sessionId, next.id);
+            await em.query(
+              "UPDATE interview_conversation_turns SET status='ready',prompt=@2,aiRunId=NULL,errorCode=@3 WHERE questionId=@0 AND leaseId=@1 AND status='generating'",
+              [next.id, leaseId, message, code],
+            );
+          });
+          return this.view(userId, sessionId);
+        } catch {
+          // A closed/advanced session or replaced lease must not receive late output.
+        }
+      }
       await this.db.query(
         "UPDATE interview_conversation_turns SET status='failed',errorCode=@2 WHERE questionId=@0 AND leaseId=@1",
-        [next.id, leaseId, aiErrorCode(e)],
+        [next.id, leaseId, code],
       );
     }
     return this.view(userId, sessionId);

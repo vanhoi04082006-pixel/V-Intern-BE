@@ -8,6 +8,11 @@ export const INTERVIEWER_OUTPUT_SCHEMA = {
   additionalProperties: false,
 };
 
+/** Only delivery outages may degrade to a reviewed snapshot; never bypass cancellation or budget controls. */
+export function canUsePlannedQuestion(errorCode: string): boolean {
+  return ['AI_PROVIDER_TIMEOUT', 'AI_PROVIDER_UNAVAILABLE', 'AI_PROVIDER_RATE_LIMITED'].includes(errorCode);
+}
+
 export function validateInterviewerResponse(raw: unknown): { message: string } {
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
     throw new AiInvalidResponseError("Invalid interviewer response.");
