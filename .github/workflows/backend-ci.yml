@@ -409,7 +409,22 @@ jobs:
           DB_PASSWORD: ${{ env.APP_PASSWORD }}
         # Retrieval fixtures contain immutable published knowledge. Keep them off the shared
         # database whose knowledge-storage suite proves an initially empty content library.
-        run: npm run test:e2e -- --testPathIgnorePatterns='knowledge-retrieval.e2e-spec.ts|business-agent.e2e-spec.ts'
+        run: npm run test:e2e -- --testPathIgnorePatterns='knowledge-retrieval.e2e-spec.ts|business-agent.e2e-spec.ts|ai-v2-migration-upgrade.e2e-spec.ts'
+
+      - name: AI V2 additive upgrade and retained legacy rows — fresh SQL Server 2019 database
+        env:
+          DB_HOST: 127.0.0.1
+          DB_NAME: VIntern_E2E_CI_${{ github.run_id }}_${{ github.run_attempt }}113
+          E2E_DB_NAME: VIntern_E2E_CI_${{ github.run_id }}_${{ github.run_attempt }}113
+          DB_ADMIN_USERNAME: sa
+          DB_ADMIN_PASSWORD: ${{ env.SA_PASSWORD }}
+          DB_PASSWORD: ${{ env.APP_PASSWORD }}
+        # This fixture installs the pre-V2 baseline itself, then upgrades retained rows.
+        # A fully migrated shared database cannot exercise that contract.
+        run: |
+          set -euo pipefail
+          npm run db:create:e2e
+          npm run test:e2e -- --runTestsByPath test/ai-v2-migration-upgrade.e2e-spec.ts
 
       - name: Business Agent tool, scope, restart and revocation — isolated SQL Server 2019 database
         env:
