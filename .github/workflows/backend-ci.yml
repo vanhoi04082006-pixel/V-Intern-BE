@@ -196,6 +196,9 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      - name: AI deterministic evaluation guards (no paid calls)
+        run: node -r ts-node/register scripts/evaluate-ai-local.ts
+
       - name: Build
         run: npm run build
 

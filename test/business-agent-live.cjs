@@ -1,4 +1,9 @@
 /* Opt-in paid-provider acceptance. Synthetic data only; creates a NEW local SQL2019 database. */
+// Historical G2 gate expected synchronous telemetry_delivery events. V2 uses a
+// bounded SQL outbox; running this obsolete assertion could spend credits and
+// then fail for the wrong reason. Keep the historical fixture readable, but
+// fail before imports, database bootstrap or external calls.
+throw new Error('LEGACY_G2_LIVE_GATE_DISABLED: use the V2 approved synthetic campaign/evaluation adapter; no paid live gate is qualified by this script.');
 require("reflect-metadata");
 require("ts-node/register");
 const fs = require("node:fs"),

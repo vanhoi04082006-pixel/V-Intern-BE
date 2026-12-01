@@ -121,3 +121,15 @@ it('retrieves a newly published sixth career without extending source enums', as
   expect(result.items.map(item => item.code)).toEqual(expect.arrayContaining([code('mobile'), code('common')]));
   expect(result.items.some(item => item.code === code('frontend'))).toBe(false);
 });
+
+it('rejects saved model context after current knowledge is redrafted or its audience is revoked',async()=>{
+  const published=await publish('replay-safety',guide({title:'ReplaySafetyUnique',roleCodes:['frontend']}));
+  const scope=await retrieval.resolve(admin,'knowledge-assistant',{roleCode:'frontend'});
+  const previous=await retrieval.searchAuthorizedScope(scope,'ReplaySafetyUnique');expect(previous.items).toHaveLength(1);
+  await retrieval.revalidateAuthorizedScope(scope,[previous]);
+  const draft=await store.saveDraft(admin,published.code,published.version,guide({title:'ReplaySafetyUnique',audience:'staff_only',roleCodes:['frontend']}));
+  await expect(retrieval.revalidateAuthorizedScope(scope,[previous])).rejects.toThrow();
+  await store.publish(admin,draft.code,draft.version);
+  await expect(retrieval.revalidateAuthorizedScope(scope,[previous])).rejects.toThrow();
+  await retrieval.revalidateAuthorizedScope(scope,[{...previous,items:[]}]);
+});
