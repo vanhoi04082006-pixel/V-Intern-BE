@@ -20,7 +20,7 @@ const standard = {
   'cv-analyst': { primary: 'fast', fallback: 'interactive' },
   'role-matcher': { primary: 'fast', fallback: 'interactive' },
   'interview-coordinator': { primary: 'fast', fallback: 'interactive' },
-  'interview-conversation': { primary: 'interactive', fallback: null },
+  'interview-conversation': { primary: 'analysis', fallback: null },
   'interview-evaluator': { primary: 'analysis', fallback: null },
   'project-planner': { primary: 'analysis', fallback: null },
   'code-reviewer': { primary: 'analysis', fallback: null },

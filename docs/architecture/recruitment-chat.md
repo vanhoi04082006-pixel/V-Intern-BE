@@ -32,6 +32,14 @@ Phiên mới có 10 câu chính: 2 làm quen → 6 chuyên môn → 2 tiếng An
 
 Câu đã gửi được lưu cùng wording và clarification. Reload phải khôi phục câu đó, không gọi AI để đổi đề. Student API không trả rubric, đáp án mẫu hoặc các câu tương lai. Phiên 8 câu lịch sử vẫn đọc theo hợp đồng cũ.
 
+## Model phỏng vấn qua ShopAIKey
+
+Từ 01/12/2026, route `interview-conversation` dùng profile `analysis` (`gpt-5-mini`), cùng model với route chấm `interview-evaluator`. Route hội thoại bao gồm tạo câu chính, câu phụ và làm rõ; không fallback về GPT-4.1 mini. Các route interactive khác như mentor, khuyến nghị hiệu suất và trợ lý tri thức vẫn dùng cấu hình riêng hiện có.
+
+GPT-5 mini dùng adapter reasoning đã có: `reasoning_effort=low`, `max_completion_tokens` và không gửi `temperature`/`max_tokens`. Timeout mỗi lần gọi theo profile là 60 giây; giới hạn output của từng tác vụ và cấu hình cap vẫn được áp dụng. Timeout này không phải cam kết về tốc độ hoặc chất lượng provider. Bộ đếm ngân sách, reservation khi kết quả tính phí chưa rõ, kiểm tra quyền và chính sách dùng câu hỏi snapshot khi provider tạm lỗi giữ nguyên. Không đổi điểm, rubric, lượt thi hoặc lịch hẹn.
+
+Việc kiểm chứng route/payload/timeout dùng fake HTTP provider, không gọi model trả phí. Sau build cần khởi động lại backend để nạp model mới; câu hỏi và kết quả đã lưu không được tạo/chấm lại chỉ vì đổi model. `SHOPAIKEY_ROUTE_OVERRIDES` không chấp nhận hạ route reasoning này về profile interactive hoặc fast. Nếu cần quay lại model cũ, revert thay đổi route và chạy lại kiểm thử/CI trước khi triển khai.
+
 ## Công thức và ba mức điểm mới
 
 `Overall = round1(round1(technical) × 0,7 + round1(soft) × 0,3)`.

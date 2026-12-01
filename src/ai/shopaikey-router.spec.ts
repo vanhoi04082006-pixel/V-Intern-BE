@@ -33,6 +33,27 @@ describe('ShopAIKey per-agent routing', () => {
       .not.toBe(gateway().router.policy('cv-analyst', actor));
   });
 
+  it('routes interview conversation to GPT-5 mini with reasoning parameters and preserves other interactive routes', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      model: 'gpt-5-mini', choices: [{ finish_reason: 'stop', message: { content: '{}' } }],
+      usage: { prompt_tokens: 20, completion_tokens: 10 },
+    }));
+    const { router, value } = gateway();
+    const input = { ...request, modelOptions: { temperature: 0.3, maxOutputTokens: 2048 } };
+    const result = await router.resolve('interview-conversation', actor, input, true).generateStructured(input);
+    expect(result).toMatchObject({ requestedModel: 'gpt-5-mini', model: 'gpt-5-mini', fallbackUsed: false });
+    const payload = JSON.parse(String(fetch.mock.calls[0][1]?.body));
+    expect(payload).toMatchObject({ model: 'gpt-5-mini', reasoning_effort: 'low', max_completion_tokens: 64 });
+    expect(payload).not.toHaveProperty('temperature');
+    expect(payload).not.toHaveProperty('max_tokens');
+    expect(value()).toBe(75);
+    for (const route of ['learning-mentor', 'performance-advisor', 'knowledge-assistant']) {
+      expect(router.resolve(route, actor, request, false).model).toBe('gpt-4.1-mini');
+    }
+    expect(() => shopAiKeyRoutes('{"interview-conversation":{"primary":"interactive","fallback":null}}'))
+      .toThrow('Invalid SHOPAIKEY_ROUTE_OVERRIDES');
+  });
+
   it('selects the eligible fallback once, keeps the failed attempt reservation and records actual usage', async () => {
     const fetch = jest.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(Response.json({}, { status: 503 }))
@@ -63,8 +84,25 @@ describe('ShopAIKey per-agent routing', () => {
     } finally {jest.useRealTimers();}
   });
 
+  it('keeps the GPT-5 interview conversation timeout bounded to the existing reasoning profile', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+      }));
+      const { router } = gateway();
+      const result = router.resolve('interview-conversation', actor, request, true).generateStructured(request);
+      const timeout = expect(result).rejects.toMatchObject({ code: 'AI_PROVIDER_TIMEOUT', timeoutMs: 60000 });
+      await jest.advanceTimersByTimeAsync(45000);
+      expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(false);
+      await jest.advanceTimersByTimeAsync(15000);
+      await timeout;
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally { jest.useRealTimers(); }
+  });
+
   describe.each([
-    ['interview-conversation', 'gpt-4.1-mini'],
+    ['interview-conversation', 'gpt-5-mini'],
     ['interview-evaluator', 'gpt-5-mini'],
   ])('%s model pinning', (route, model) => {
     it.each([503, 200])('does not switch models after an unsuccessful HTTP %i response', async (status) => {
