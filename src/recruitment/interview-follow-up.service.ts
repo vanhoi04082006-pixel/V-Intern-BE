@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { AiService } from '../ai/ai.service';
 import { AiInvalidResponseError, aiErrorCode } from '../ai/ai-errors';
-import { stripLeadingGreeting } from './conversation-policy';
+import { canUsePlannedQuestion, stripLeadingGreeting } from './conversation-policy';
 
 interface AnsweredView {
   session: { questionCount: number; roleCode: string };
@@ -79,6 +79,15 @@ export class InterviewFollowUpService {
       });
       return result.data.needsFollowUp;
     } catch (e) {
+      const code = aiErrorCode(e);
+      if (canUsePlannedQuestion(code)) {
+        const skipped = await this.db.transaction(async em => {
+          await this.lockCurrent(em, userId, sessionId, prior.id);
+          const rows: Array<{ questionId: string }> = await em.query('UPDATE interview_conversation_turns SET followUpStatus=@2,followUpErrorCode=@3 OUTPUT inserted.questionId WHERE questionId=@0 AND followUpLeaseId=@1', [prior.id, lease, 'skipped', code]);
+          return rows.length > 0;
+        });
+        return !skipped;
+      }
       await this.db.query('UPDATE interview_conversation_turns SET followUpStatus=@2,followUpErrorCode=@3 WHERE questionId=@0 AND followUpLeaseId=@1', [prior.id, lease, 'failed', aiErrorCode(e)]);
       return true;
     }
