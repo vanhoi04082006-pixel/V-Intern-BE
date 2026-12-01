@@ -23,7 +23,7 @@ export const AI_PROVIDER_TOKEN = 'AI_PROVIDER';
 export type AiFetchLike = (
   url: string,
   init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal },
-) => Promise<{ status: number; ok: boolean; text: () => Promise<string> }>;
+) => Promise<Pick<Response, 'status' | 'ok' | 'headers' | 'body'>>;
 
 export interface AiModelOptions {
   temperature?: number;
@@ -33,6 +33,12 @@ export interface AiModelOptions {
 }
 
 export interface AiStructuredRequest<T> {
+  /** Server-injected attempt boundary. Routers must meter each retry/fallback dispatch through it. */
+  execution?: {
+    mode: import('./execution/execution-contracts').ExecutionMode;
+    root: import('./execution/execution-contracts').AiExecutionEnvelope;
+    attempt: <R>(descriptor: import('./execution/execution-contracts').AttemptDescriptor, request: AiStructuredRequest<R>, operation: import('./execution/execution-contracts').AttemptOperation<R>) => Promise<AiStructuredResult<R>>;
+  };
   /** Stable logical task name (provenance/telemetry only). */
   task: string;
   /** Full system prompt — stays server-side, never returned by any API. */
@@ -57,6 +63,8 @@ export interface AiStructuredRequest<T> {
 }
 
 export interface AiTokenUsage {
+  /** Validated provider model alias observed before output/domain validation. */
+  actualModel?: string | null;
   inputTokens: number | null;
   outputTokens: number | null;
   /** Subset of billed completion tokens reported by a reasoning model. */

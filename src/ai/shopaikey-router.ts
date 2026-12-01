@@ -69,17 +69,22 @@ export class ShopAiKeyRouter {
           };
           const reservation = quoteGatewayRequest(profile, bounded, maxOutputTokens);
           signal?.throwIfAborted();
-          await this.budget.reserve(reservation);
+          const unified = input.execution?.mode === 'enforce';
+          if (!unified) await this.budget.reserve(reservation);
           cost += reservation;
           signal?.throwIfAborted();
           try {
-            return await this.provider(profile, minimumTimeoutMs).generateStructured(bounded, signal);
+            const transport = this.provider(profile, minimumTimeoutMs);
+            return input.execution
+              ? await input.execution.attempt({ provider: transport.name, model: transport.model, phase: profile === primary ? 'initial' : 'fallback' }, bounded,
+                (metered, attemptSignal) => transport.generateStructured(metered, signal ? AbortSignal.any([signal, attemptSignal]) : attemptSignal))
+              : await transport.generateStructured(bounded, signal);
           } finally {
             const receipt = usage.receipt;
             const billable = profile.capability === 'pdf' ? receipt?.billedOutputTokens : receipt?.outputTokens;
             if (receipt?.inputTokens != null && billable != null && Number.isSafeInteger(receipt.inputTokens) && Number.isSafeInteger(billable) && receipt.inputTokens >= 0 && billable >= 0) {
               const actual = estimateGatewayCharge(profile, receipt.inputTokens, billable);
-              await this.budget.settle(reservation, actual);
+              if (!unified) await this.budget.settle(reservation, actual);
               cost += actual - reservation;
             }
           }

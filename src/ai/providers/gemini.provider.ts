@@ -5,6 +5,7 @@ import {
   AiStructuredResult,
 } from '../ai-provider.interface';
 import { AiInvalidResponseError, AiProviderError, AiProviderTimeoutError } from '../ai-errors';
+import { boundedHttp,boundedRequestBody } from '../transport/bounded-http';
 
 /**
  * REAL AI provider adapter (Phase 4, spec 23/26/27/28) — Google Gemini.
@@ -55,7 +56,7 @@ function isAbortError(err: unknown): boolean {
 /** Node 18+/22 global fetch already matches the AiFetchLike shape. */
 const defaultFetch: AiFetchLike = async (url, init) => {
   const res = await fetch(url, { ...init, redirect: 'error' });
-  return { status: res.status, ok: res.ok, text: () => res.text() };
+  return res;
 };
 
 export class GeminiProvider implements AiProvider {
@@ -93,19 +94,15 @@ export class GeminiProvider implements AiProvider {
 
     // AbortController bounds EVERY attempt (spec 27). The signal is passed
     // through the injected transport so mocked tests exercise the same path.
-    const controller = new AbortController();
-    const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal;
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-
-    let response: { status: number; ok: boolean; text: () => Promise<string> };
+    let response: { status: number; ok: boolean; text: string };
     let body: string;
     try {
-      response = await this.fetchImpl(
+      response = await boundedHttp(this.fetchImpl,
         `${this.endpoint}/${encodeURIComponent(this.model)}:generateContent`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...(this.shopAiKey ? { Authorization: `Bearer ${this.apiKey}` } : { 'x-goog-api-key': this.apiKey }) },
-          body: JSON.stringify({
+          body: boundedRequestBody({
             // System rubric/instructions live in systemInstruction (spec 31) —
             // strictly separated from the untrusted candidate content below.
             systemInstruction: { parts: [{ text: request.systemPrompt }] },
@@ -124,20 +121,18 @@ export class GeminiProvider implements AiProvider {
                 : {}),
             },
           }),
-          signal,
         },
+        this.timeoutMs,parent,
       );
       // fetch resolves at headers. Keep the deadline active until the body is
       // consumed too; a stalled successful response must not hang generation.
-      body = response.ok ? await response.text() : '';
-      signal.throwIfAborted();
+      body = response.text;
     } catch (err) {
       parent?.throwIfAborted();
+      if(err instanceof AiInvalidResponseError||err instanceof AiProviderError||err instanceof AiProviderTimeoutError)throw err;
       if (isAbortError(err)) throw new AiProviderTimeoutError(this.timeoutMs);
       // Network-layer failure (DNS, socket, TLS) — transient by definition.
       throw new AiProviderError('network', 'AI provider network failure.', { retryable: true });
-    } finally {
-      clearTimeout(timer);
     }
 
     if (!response.ok) {
@@ -177,12 +172,16 @@ export class GeminiProvider implements AiProvider {
     }
 
     const usage = envelope.usageMetadata;
-    const total = usage?.totalTokenCount;
-    const input = usage?.promptTokenCount;
+    const safeToken=(value:unknown):number|null=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0&&value<=2147483647?value:null;
+    const total = safeToken(usage?.totalTokenCount);
+    const input = safeToken(usage?.promptTokenCount);
+    const version = envelope.modelVersion;
+    const reportedModel = typeof version === 'string' && /^gemini-[a-z0-9.-]{1,100}$/.test(version) && !version.includes(this.apiKey) ? version : null;
     const tokens = {
       inputTokens: input ?? null,
-      outputTokens: usage?.candidatesTokenCount ?? null,
-      ...(this.shopAiKey && { billedOutputTokens: typeof total === 'number' && typeof input === 'number' && total >= input ? total - input : null }),
+      outputTokens: safeToken(usage?.candidatesTokenCount),
+      ...(reportedModel&&{actualModel:reportedModel}),
+      ...((this.shopAiKey||total!==null)&&{billedOutputTokens:total!==null&&input!==null&&total>=input?total-input:null}),
     };
     request.observeUsage?.(tokens);
     const candidate = envelope.candidates?.[0];
@@ -206,14 +205,12 @@ export class GeminiProvider implements AiProvider {
     // Domain validator (request.validate) decides usability — the adapter
     // itself knows nothing about recruitment scoring semantics.
     const data = request.validate(raw);
-    const version = envelope.modelVersion;
-    const reportedModel = this.shopAiKey && typeof version === 'string' && /^gemini-[a-z0-9.-]{1,100}$/.test(version) && !version.includes(this.apiKey) ? version : null;
 
     return {
       data,
       provider: this.name,
       model: reportedModel ?? this.model,
-      ...(this.shopAiKey && { reportedModel }),
+      reportedModel,
       latencyMs: Date.now() - startedAt,
       ...tokens,
     };

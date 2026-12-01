@@ -19,6 +19,8 @@ export interface RetryOptions {
   baseDelayMs?: number;
   maxDelayMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  /** Injectable full-jitter source; production samples each retry independently. */
+  random?: () => number;
   signal?: AbortSignal;
 }
 
@@ -42,7 +44,9 @@ export async function withBoundedRetries<T>(
       lastError = err;
       const isLast = attempt === maxRetries;
       if (isLast || !isRetryableAiError(err)) throw err;
-      const delay = Math.min(cap, base * 2 ** attempt);
+      const random=(options.random??Math.random)();
+      if(!Number.isFinite(random)||random<0||random>1)throw new Error('Invalid retry jitter source.');
+      const delay = Math.floor(Math.min(cap, base * 2 ** attempt)*random);
       try {
         await sleep(delay);
       } catch (sleepError) {

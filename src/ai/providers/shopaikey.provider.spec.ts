@@ -13,6 +13,41 @@ function mockFetch(body: unknown, status = 200) {
 }
 
 describe('ShopAIKey account discovery and isolated text adapter', () => {
+  it('rejects non-JSON Content-Type and a declared length that exceeds the success limit', async () => {
+    for (const headers of [
+      { 'Content-Type': 'text/plain' },
+      { 'Content-Type': 'application/json', 'Content-Length': String(512 * 1024 + 1) },
+    ] as Array<Record<string,string>>) {
+      const transport = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>(async () => new Response('{"data":[]}', { headers }));
+      await expect(listShopAiKeyModels(key, 1000, transport)).rejects.toMatchObject({ code: 'AI_INVALID_RESPONSE' });
+      expect(transport).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('rejects a request above the serialized payload cap before dispatch', async () => {
+    const transport = mockFetch({ choices: [{ finish_reason: 'stop', message: { content: '{}' } }] });
+    const provider = new ShopAiKeyProvider(key, model, 1000, transport);
+    await expect(provider.generateStructured({ ...request, input: { data: 'x'.repeat(16 * 1024 * 1024) } })).rejects.toMatchObject({ kind: 'request', retryable: false });
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it('rejects a truncated streamed envelope when Content-Length is larger than actual bytes', async () => {
+    const transport = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>(async () => new Response('{"data":[]}', { headers: { 'Content-Type': 'application/json', 'Content-Length': '500' } }));
+    await expect(listShopAiKeyModels(key, 1000, transport)).rejects.toMatchObject({ code: 'AI_INVALID_RESPONSE', reason: 'AI_HTTP_CONTENT_LENGTH_MISMATCH' });
+  });
+
+  it('bounds body reads even if the body ignores the fetch signal and releases its reader', async () => {
+    const cancel = jest.fn();
+    const response = new Response(new ReadableStream<Uint8Array>({ cancel }), { headers: { 'Content-Type': 'application/json' } });
+    const transport = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>(async () => response);
+    const result = listShopAiKeyModels(key, 20, transport);
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await expect(Promise.race([result, new Promise((_resolve, reject) => { watchdog = setTimeout(() => reject(new Error('unbounded body')), 150); })])).rejects.toMatchObject({ code: 'AI_PROVIDER_TIMEOUT' });
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(response.body?.locked).toBe(false);
+    } finally { clearTimeout(watchdog); }
+  });
   it('uses the authenticated catalog and emits only sanitized model IDs and owners', async () => {
     const transport = mockFetch({ data: [{ id: model, owned_by: 'gateway', details: key }, { id: model, owned_by: 'gateway' }] });
     await expect(listShopAiKeyModels(key, 1000, transport)).resolves.toEqual([{ id: model, owner: 'gateway' }]);
@@ -45,7 +80,7 @@ describe('ShopAIKey account discovery and isolated text adapter', () => {
         if (signal?.aborted) controller.error(signal.reason);
         else signal?.addEventListener('abort', () => controller.error(signal.reason), { once: true });
       },
-    })));
+    }), {headers:{'Content-Type':'application/json'}}));
     const keepAlive = setTimeout(() => undefined, 1000);
     try {
       await expect(new ShopAiKeyProvider(key, model, 25, transport).generateStructured(request)).rejects.toMatchObject({ code: 'AI_PROVIDER_TIMEOUT' });
