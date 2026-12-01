@@ -27,6 +27,13 @@ it('runs the automatically requested Agent as the managing mentor, preserving th
   await new CodeReviewService(...deps).run(submission.id, { userId: 'student', email: '' });
   expect(ai.generateStructuredWithRun).toHaveBeenCalledWith(expect.objectContaining({ actorId: 'mentor', userId: 'student', resourceId: submission.id }));
   expect(ai.generateStructuredWithRun).toHaveBeenCalledWith(expect.objectContaining({ request: expect.objectContaining({ input: expect.objectContaining({ snapshot: expect.objectContaining({ headSha: submission.headSha }) }) }) }));
-  expect(query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO submission_code_reviews(id,submissionId,headSha,status,leaseId,promptVersion)'), expect.arrayContaining(['code-review-v4']));
+  expect(query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO submission_code_reviews(id,submissionId,headSha,status,leaseId,promptVersion)'), expect.arrayContaining(['code-review-v5']));
+  expect(ai.generateStructuredWithRun).toHaveBeenCalledWith(expect.objectContaining({ request: expect.objectContaining({
+    systemPrompt: expect.stringContaining('Expected starter TODOs are not defects'),
+    input: expect.objectContaining({ evidenceProvenance: expect.objectContaining({
+      unavailableFiles: expect.stringContaining('not proof that a file is absent'),
+      studentLogs: expect.stringContaining('not signed execution evidence'),
+    }) }),
+  }) }));
   expect(ai.generateStructuredWithRun).toHaveBeenCalledWith(expect.objectContaining({ request: expect.objectContaining({ outputSchema: expect.objectContaining({ type: 'object', additionalProperties: false, required: ['rubric', 'summary', 'findings', 'limitations'] }) }) }));
 });

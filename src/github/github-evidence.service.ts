@@ -277,7 +277,8 @@ export class GithubEvidenceService {
               ) &&
               !/(?:^|\/)(?:Dockerfile|Makefile|\.gitignore)$/.test(
                 file.filename,
-              )
+              ) &&
+              !/^evidence\/(?:[a-z0-9_-]+\/)*[a-z0-9_.-]+\.log$/i.test(file.filename)
             ) {
               warnings.push(`Chưa kiểm tra nội dung: ${file.filename}`);
               return null;

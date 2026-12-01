@@ -12,7 +12,7 @@ export const AI_PROMPT_REGISTRY:readonly PromptDescriptor[]=Object.freeze([
  prompt('interview-follow-up','interview-follow-up-v2','interview_conversation','recruitment/interview-follow-up.service.ts',['current answer','question rubric'],'one relevant follow-up or skip'),
  prompt('recruitment-evaluation','recruitment-evaluation-v6','recruitment-evaluation','recruitment/recruitment-prompt.ts',['answers','rubric','CV facts'],'validated rubric assessment'),
  prompt('sprint-plan','sprint-plan-v4','sprint-plan','ai-generation/ai-generation.service.ts',['blueprint','session','team'],'validated sprint/milestone draft'),
- prompt('code-review','code-review-v4','code_review','code-review/code-review.service.ts',['immutable SHA source','signed trusted runner'],'rubric/findings/limitations'),
+ prompt('code-review','code-review-v5','code_review','code-review/code-review.service.ts',['immutable SHA source','signed trusted runner'],'rubric/findings/limitations'),
  prompt('mentor','ai-mentor-v3','ai-mentor','ai/mentor/ai-mentor-prompt.ts',['own workspace','bounded own history'],'answer/summary/followUps'),
  prompt('performance-advice','performance-recommendation-v2','recommendation','ai/recommendations/recommendations-prompt.ts',['deterministic metrics'],'advisory recommendations'),
  prompt('replacement-advice','replacement-advice-v1','replacement-advice','participation/replacement-advice.service.ts',['eligible candidates','incident evidence'],'allowed candidate or null'),

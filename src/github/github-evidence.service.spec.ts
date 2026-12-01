@@ -88,6 +88,27 @@ describe("GitHub submission evidence boundaries", () => {
     const evidence = await service.collect('task', snapshot);
     expect(evidence).toMatchObject({ complete: true, files: [{ path: filename, sha: blobSha, content: 'export const answer = 42;\n' }] });
   });
+  it.each(['evidence/read-contract/demo.log', 'evidence/read-contract/acceptance.log'])('collects bounded coursework logs as untrusted text evidence: %s', async filename => {
+    const service = serviceWith(remote({ filename, sha: blobSha, status: 'added', patch: '+measured initial output' }));
+    const evidence = await service.collect('task', snapshot);
+    expect(evidence.complete).toBe(true);
+    expect(evidence.files).toEqual([expect.objectContaining({ path: filename, sha: blobSha })]);
+  });
+  it('does not broaden arbitrary application logs into source evidence', async () => {
+    const service = serviceWith(remote({ filename: 'logs/production.log', sha: blobSha, status: 'added', patch: '+log' }));
+    const evidence = await service.collect('task', snapshot);
+    expect(evidence.complete).toBe(false);
+    expect(evidence.files).toHaveLength(0);
+  });
+  it('keeps credential filtering on coursework evidence logs', async () => {
+    const fallback = remote({ filename: 'evidence/run.log', sha: blobSha, status: 'added', patch: '+log' });
+    const content = 'password="synthetic-private-evidence-value"';
+    const service = serviceWith(async path => path.includes('/git/blobs/') ? { encoding:'base64',size:Buffer.byteLength(content),content:Buffer.from(content).toString('base64') } : fallback(path));
+    const evidence = await service.collect('task', snapshot);
+    expect(evidence.complete).toBe(false);
+    expect(JSON.stringify(evidence)).not.toContain('synthetic-private-evidence-value');
+    expect(evidence.warnings).toContain('Đã loại file có dấu hiệu credential khỏi AI: evidence/run.log');
+  });
   it('does not admit oversized JavaScript modules to obtain a complete review', async () => {
     const fallback = remote({ filename: 'tests/large.spec.cjs', sha: blobSha, status: 'added', patch: '+large test' });
     const service = serviceWith(async path => path.includes('/git/blobs/') ? { encoding: 'base64', size: 30001, content: Buffer.alloc(30001, 'x').toString('base64') } : fallback(path));
