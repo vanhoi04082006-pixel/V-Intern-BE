@@ -7,6 +7,7 @@ import { AgentRuntimeService } from './runtime/agent-runtime.service';
 import { KnowledgeAgentTools } from './runtime/knowledge-agent.tools';
 import { AgentPersistenceModule } from './persistence.module';
 import { BusinessAgentMonitorController } from './business-agent-monitor.controller';
-@Module({ imports: [AiModule, KnowledgeModule, RbacModule, AgentPersistenceModule], controllers: [AgentsController, BusinessAgentMonitorController],
+import { DomainOperationsModule } from '../operations/domain-operations.module';
+@Module({ imports: [DomainOperationsModule, AiModule, KnowledgeModule, RbacModule, AgentPersistenceModule], controllers: [AgentsController, BusinessAgentMonitorController],
   providers: [AgentRuntimeService, KnowledgeAgentTools], exports: [AgentRuntimeService] })
 export class AgentsModule {}

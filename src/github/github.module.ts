@@ -15,10 +15,14 @@ import {RepositoryAccessQueue} from './repository-access.queue';
 import {RepositoryAccessWorker} from './repository-access.worker';
 import {RepositoryAccessController} from './repository-access.controller';
 import {RepositoryAccessService} from './repository-access.service';
+import { DomainOperationsModule } from '../operations/domain-operations.module';
+import { RepositoryCreationOperations } from './repository-creation-operations.service';
+import { RepositoryCreationOperationsController } from './repository-creation-operations.controller';
 @Module({
-  imports: [RbacModule, CommunicationsModule],
-  controllers: [GithubController, GithubWebhookController, RepositoryAccessController],
+  imports: [DomainOperationsModule, RbacModule, CommunicationsModule],
+  controllers: [GithubController, GithubWebhookController, RepositoryAccessController,RepositoryCreationOperationsController],
   providers: [
+    RepositoryCreationOperations,
     RepositoryAccessQueue,
     RepositoryAccessWorker,
     RepositoryAccessService,

@@ -17,7 +17,7 @@ describe('bounded outbox exporter', () => {
     const metrics = new AgentTelemetryMetrics();
     const outbox = { enabled: true, metrics, options: { batchSize: 2, pollMs: 1000, shutdownMs: 30, deliveryTimeoutMs: 20 },
       claim: jest.fn().mockResolvedValue([row()]), ack: jest.fn().mockResolvedValue(true), retry: jest.fn().mockResolvedValue(true),
-      release: jest.fn().mockResolvedValue(undefined), refreshMetrics: jest.fn().mockResolvedValue(undefined) };
+      release: jest.fn().mockResolvedValue(undefined), refreshMetrics: jest.fn().mockResolvedValue(undefined), observeWorker: jest.fn() };
     const transport = { deliver: jest.fn().mockResolvedValue(undefined) };
     const exporter = new AgentEventExporter(outbox as unknown as SafeAgentEventOutbox, transport as unknown as LangSmithEventTransport);
     return { metrics, outbox, transport, exporter };

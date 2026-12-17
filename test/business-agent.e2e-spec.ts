@@ -47,9 +47,12 @@ class WorkflowProvider implements AiProvider {
   failOutput = false;
   repeatTool = false;
   beforeFinal?: () => Promise<void>;
+  privateMetadataCanaries:string[]=[];
+  metadataLeaked=false;
   async generateStructured<T>(
     request: AiStructuredRequest<T>,
   ): Promise<AiStructuredResult<T>> {
+    if(this.privateMetadataCanaries.some(value=>JSON.stringify(request.input).includes(value)))this.metadataLeaked=true;
     this.calls.push(request.task);
     let raw: unknown;
     if (request.task === "business-agent-decision") {
@@ -434,4 +437,18 @@ it("shows Admin the actual business Agent inventory and run metadata without inp
     .get(route + "?agentId=unknown")
     .auth(jwt.sign({ sub: admin }), { type: "bearer" })
     .expect(400);
+});
+it('persists server-owned business job/attempt correlation without placing it in model payload or changing resource authorization',async()=>{
+ const businessJobId=randomUUID(),businessAttemptId=randomUUID(),request=invocation('Correlation qualification '+randomUUID());
+ provider.privateMetadataCanaries=[businessJobId,businessAttemptId];
+ request.intentId=randomUUID();
+ const result=await ai.generateStructuredWithRun({...request,businessJobId,businessAttemptId});expect(result.data.answer).toBeTruthy();
+ const [row]=await db.query("SELECT inputJson FROM agent_runs WHERE JSON_VALUE(inputJson,'$.businessJobId')=@0 AND JSON_VALUE(inputJson,'$.businessAttemptId')=@1",[businessJobId,businessAttemptId]);
+ expect(JSON.parse(row.inputJson)).toMatchObject({businessJobId,businessAttemptId,resourceType:request.resourceType,resourceId:request.resourceId});
+ expect(JSON.stringify(provider.references)).not.toContain(businessJobId);
+ expect(provider.metadataLeaked).toBe(false);
+ const calls=provider.calls.length;
+ await expect(ai.generateStructuredWithRun({...request,intentId:randomUUID(),businessJobId:'invalid-job',businessAttemptId})).rejects.toThrow('AGENT_INPUT_INVALID');
+ await expect(ai.generateStructuredWithRun({...request,userId:foreign,intentId:randomUUID(),businessJobId,businessAttemptId})).rejects.toThrow();
+ expect(provider.calls).toHaveLength(calls);
 });

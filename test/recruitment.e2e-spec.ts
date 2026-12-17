@@ -588,6 +588,10 @@ describe('Phase 4 recruitment + AI interview e2e (spec 64-69)', () => {
     const runRows = await query("SELECT provider, model, status FROM ai_runs WHERE resourceType = 'interview_session' AND resourceId = ? AND feature='recruitment-evaluation'", [activeSessionId]);
     expect(runRows).toHaveLength(1);
     expect(runRows[0].status).toBe('succeeded');
+    const attempts = await query('SELECT attemptNumber,status FROM interview_evaluation_attempts WHERE sessionId=? ORDER BY attemptNumber', [activeSessionId]);
+    expect(attempts).toEqual([expect.objectContaining({ attemptNumber: 1, status: 'completed' })]);
+    const linked = await query("SELECT COUNT(*) n FROM interview_evaluation_ai_links l JOIN interview_evaluation_attempts a ON a.id=l.attemptId JOIN ai_runs r ON r.id=l.aiRunId WHERE a.sessionId=? AND r.feature='recruitment-evaluation'", [activeSessionId]);
+    expect(Number(linked[0].n)).toBe(1);
     const questionRuns = await query("SELECT COUNT(*) n FROM ai_runs WHERE resourceId=? AND promptVersion='interview-chat-v3'", [activeSessionId]);
     expect(Number(questionRuns[0].n)).toBe(10);
     const uid = (await query('SELECT id FROM users WHERE email = ?', [EMAILS.i1]))[0].id as string;
@@ -761,6 +765,13 @@ describe('Phase 4 recruitment + AI interview e2e (spec 64-69)', () => {
     expect(Number(resultRows[0].n)).toBe(1);
     const runCount = await query("SELECT COUNT(*) AS n FROM ai_runs WHERE resourceId = ? AND feature='recruitment-evaluation'", [session.id]);
     expect(Number(runCount[0].n)).toBe(2); // failed + succeeded runs (honest provenance)
+    const attempts = await query('SELECT attemptNumber,status,errorCode FROM interview_evaluation_attempts WHERE sessionId=? ORDER BY attemptNumber', [session.id]);
+    expect(attempts).toEqual([
+      expect.objectContaining({ attemptNumber: 1, status: 'failed', errorCode: 'AI_PROVIDER_TIMEOUT' }),
+      expect.objectContaining({ attemptNumber: 2, status: 'completed', errorCode: null }),
+    ]);
+    const linked = await query("SELECT COUNT(*) n FROM interview_evaluation_ai_links l JOIN interview_evaluation_attempts a ON a.id=l.attemptId JOIN ai_runs r ON r.id=l.aiRunId WHERE a.sessionId=? AND r.feature='recruitment-evaluation'", [session.id]);
+    expect(Number(linked[0].n)).toBe(2);
 
     // retry only from evaluation_failed (spec 63)
     const retryAgain = await request(apiBase())
@@ -793,6 +804,8 @@ describe('Phase 4 recruitment + AI interview e2e (spec 64-69)', () => {
     expect(Number(resultRows[0].n)).toBe(1);
     const runRows = await query("SELECT COUNT(*) AS n FROM ai_runs WHERE resourceId = ? AND feature='recruitment-evaluation'", [session.id]);
     expect(Number(runRows[0].n)).toBe(1); // exactly one AI evaluation
+    const attempts = await query('SELECT status FROM interview_evaluation_attempts WHERE sessionId=?', [session.id]);
+    expect(attempts).toEqual([expect.objectContaining({ status: 'completed' })]);
     const uid = (await query('SELECT id FROM users WHERE email = ?', [EMAILS.i4]))[0].id as string;
     const notif = await query("SELECT COUNT(*) AS n FROM notifications WHERE userId = ? AND type = 'recruitment'", [uid]);
     expect(Number(notif[0].n)).toBe(1); // no double notification

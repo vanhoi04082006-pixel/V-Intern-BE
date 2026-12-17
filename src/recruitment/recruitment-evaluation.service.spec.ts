@@ -49,7 +49,11 @@ describe("chat evaluation evidence", () => {
     });
     const db = {
       transaction: async (work: (em: unknown) => Promise<unknown>) =>
-        work({ getRepository: repo, save: async () => session }),
+        work({ getRepository: repo, save: async () => session,
+          query: async (sql: string) => sql.includes('SELECT id,status FROM interview_evaluation_attempts')
+            ? [{ id: 'synthetic-attempt', status: 'running' }]
+            : sql.includes('SELECT s.id FROM interview_sessions') ? [{ id: session.id }] : [],
+        }),
       getRepository: repo,
       query: jest.fn(async (sql: string) => {
         if (sql.includes("interview_conversation_turns")) return turns;

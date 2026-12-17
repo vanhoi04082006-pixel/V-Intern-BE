@@ -1,0 +1,21 @@
+# Persistent operational alerts — development continuation
+
+The existing five-check metric policy remains authoritative: host RAM, project disk, SQL pool waiters, HTTP server failures and local AI availability. SQL now stores current samples and state-transition history separately. Stable readings update current values and freshness without appending duplicate events; a changed state creates an immutable event. No inference, repository mutation, email delivery or primary-database migration is performed by qualification.
+
+`OperationalAlertsService` samples every 30 seconds only when `OPERATIONS_ALERTS_MONITOR_ENABLED=true`. Set `OPERATIONS_ALERTS_SOURCE_ID` to a stable lowercase logical API identity, at most 64 characters. One SQL lease owner samples each identity. Independently operated API instances need distinct identities; sharing an identity selects one observed process and does not aggregate a cluster. The lease expires after 90 seconds, ownership changes advance its fencing token, stale owners cannot persist, and shutdown aborts the bounded sampler before releasing the exact owned lease. A sampling error is stored as a fixed code, not raw error text. The local-only deployment example enables the monitor explicitly; the existing main `.env` is unchanged.
+
+History contains observations at event time. The current API independently returns `unknown` with a null value when readings are over 90 seconds old or the latest source attempt failed. It retains `recordedState` so an old firing event is not silently cleared. A fresh observed clear state creates a separate transition. Acknowledgement means investigation, maintenance or false-alarm review only; it never changes the measured state or deletes history.
+
+| API | Purpose |
+| --- | --- |
+| `GET /api/v1/admin/operational-alerts` | Backend pagination of current checks, independent freshness and monitor status |
+| `GET /api/v1/admin/operational-alerts/history` | All SQL events with source/code/state/search/acknowledgement filters and pagination |
+| `POST /api/v1/admin/operational-alerts/acknowledge` | Explicit requestId/eventId/reason, idempotent intent and transactional audit |
+
+Reads require the active current Admin role and `settings.read`; acknowledgement requires `settings.update`. Mutations recheck current authority under transaction locks. Duplicate acknowledgement requests return the original semantics; changing the actor, target or reason for a request ID is a conflict. API responses use `Cache-Control: no-store`. Query parameters are bound and literal search escapes wildcard characters. The migration refuses destructive rollback once evidence exists.
+
+The Admin UI reads actual Backend history/current data, polls while visible, searches, filters and pages on the server. It distinguishes current Unknown from historical event state, retains the same intent after an unknown acknowledgement response and validates exact response IDs. The current summary labels the portion read and total; it does not treat the first page as whole history. Empty history is not a health claim. No progress percentage or production GPU value is fabricated.
+
+Actual evidence so far: policy5 and Backend1420/203 with full lint0/strict typecheck/build PASS before the later shutdown refinement and browser-fixture extension; real isolated SQL8 PASS after UUID fixture normalization; FE8 focused contract/component tests PASS; Windows preflight4 PASS including invalid booleans/source identities. Native shutdown RED exposed missing cancellation, now implemented and awaiting the current post-change regression. The first SQL7/8 FAIL, compiler OOM attempts, unchanged-guard SAFE_STOPs and reruns remain retained. See source-pinned receipts under `.runtime/domain-operations-20261204`; this document alone is not a VERIFIED claim.
+
+Remaining scope: current post-change full regression/build and actual final UI acceptance; broader worker/backlog alert rules, escalation, outbound delivery, host scheduling/ACL/service verification and production resources. Backup-specific integrity/acknowledgement remains in its existing module. These five process checks are not a complete incident-management or cluster-monitoring system.

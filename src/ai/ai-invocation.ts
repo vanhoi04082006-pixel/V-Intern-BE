@@ -9,6 +9,13 @@ export interface AiInvocation<T> {
   userId: string | null;
   actorId?: string;
   intentId?: string;
+  /** Server-owned durable business identities; metadata only, never model input. */
+  businessJobId?: string;
+  businessAttemptId?: string;
+  /** Trusted domain journal hook, awaited before provider dispatch. Never exposed in an HTTP DTO or model request. */
+  onRunPersisted?: (runId:string)=>Promise<void>;
+  /** Trusted domain fence, rechecked by adapters immediately before each inference POST (including admission waits/retries). */
+  beforeDispatch?: ()=>Promise<void>;
   resourceType: string;
   resourceId: string;
   promptVersion: string;

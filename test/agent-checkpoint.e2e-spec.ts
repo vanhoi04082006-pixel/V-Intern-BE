@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { DataSource } from 'typeorm';
+import { DataSource, type Logger } from 'typeorm';
 import { Annotation, END, START, StateGraph } from '@langchain/langgraph';
 import { emptyCheckpoint } from '@langchain/langgraph-checkpoint';
 import source from '../src/database/data-source';
@@ -20,6 +20,21 @@ beforeAll(async () => {
   store=new AgentStateStore(db);
 },120000);
 afterAll(async()=>{if(db?.isInitialized)await db.destroy();});
+it('keeps checkpoint upsert and tuple retrieval within four SQL statements while retaining the live lease transaction',async()=>{
+ const {lease,config}=await setup(),saver=new SqlAgentCheckpointer(store,lease),checkpoint=emptyCheckpoint(),prior=db.logger;let statements=0;
+ const logger=Object.create(prior) as Logger;logger.logQuery=()=>{statements++;};db.logger=logger;
+ try{
+  const saved=await saver.put(config,checkpoint,{source:'input',step:0,parents:{}},{});expect(statements).toBeLessThanOrEqual(4);
+  statements=0;const read=await saver.getTuple(saved);expect(statements).toBeLessThanOrEqual(4);expect(read?.checkpoint.id).toBe(checkpoint.id);
+ }finally{db.logger=prior;}
+});
+it('preserves exact parent identity when batching immutable checkpoint conflicts',async()=>{
+ const {lease,config}=await setup(),saver=new SqlAgentCheckpointer(store,lease),checkpoint=emptyCheckpoint(),metadata={source:'input' as const,step:0,parents:{}};
+ const parent=(id:string)=>({configurable:{...config.configurable,checkpoint_id:id}});
+ await saver.put(parent('ParentCase'),checkpoint,metadata,{});
+ for(const id of ['parentcase','ParentCase ','DifferentParent'])await expect(saver.put(parent(id),checkpoint,metadata,{})).rejects.toMatchObject({code:'AGENT_CHECKPOINT_CONFLICT'});
+ const tuple=await saver.getTuple({configurable:{...config.configurable,checkpoint_id:checkpoint.id}});expect(tuple?.parentConfig?.configurable?.checkpoint_id).toBe('ParentCase');
+});
 it('resumes a real LangGraph with a new saver without repeating its checkpointed model node',async()=>{
   const {lease,config}=await setup(),calls:string[]=[];
   const state=Annotation.Root({question:Annotation<string>,decision:Annotation<string>,answer:Annotation<string>});

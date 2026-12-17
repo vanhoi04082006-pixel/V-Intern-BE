@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { DataSource } from 'typeorm';
+import { DataSource, type Logger } from 'typeorm';
 import source from '../src/database/data-source';
 import { User } from '../src/users/entities/user.entity';
 import { AgentStateStore } from '../src/agents/runtime/agent-state.store';
@@ -19,6 +19,26 @@ it('creates a durable run idempotently and rejects reuse of a request key with d
   expect(a.id).toBe(b.id); expect(a.status).toBe('queued');
   await expect(store.create({ ...input, input: { ...input.input, question: 'Khác' } })).rejects.toMatchObject({ code: 'AGENT_REQUEST_CONFLICT' });
   expect((await db.query('SELECT COUNT(*) count FROM agent_runs WHERE requestId=@0',[input.requestId]))[0].count).toBe(1);
+});
+it('checks live fencing budgets without returning persisted private request payloads', async () => {
+  const run=await store.create({...request(),input:{question:'Synthetic request',privateCanary:'SYNTHETIC_FENCING_PAYLOAD_CANARY'}}),lease=await store.claim(run.id,30000);
+  expect(await store.assertLease(lease)).toEqual({stepCount:0,reservedTokens:0});
+  expect(JSON.parse((await store.get(actor,run.id)).inputJson).privateCanary).toBe('SYNTHETIC_FENCING_PAYLOAD_CANARY');
+  await store.consume(lease,{maxSteps:2,maxTokens:100},40);
+  expect(await store.assertLease(lease)).toEqual({stepCount:1,reservedTokens:40});
+});
+it('uses one SQL mutation for live budget/usage/heartbeat updates and still rejects stale owners', async () => {
+  const run=await store.create(request()),lease=await store.claim(run.id,30000),previousLogger=db.logger;
+  let statements=0;const logger=Object.create(previousLogger) as Logger;logger.logQuery=()=>{statements++;};db.logger=logger;
+  try{
+    await store.consume(lease,{maxSteps:2,maxTokens:100},40);expect(statements).toBe(1);
+    statements=0;await store.recordUsage(lease,10,20);expect(statements).toBe(1);
+    statements=0;await store.heartbeat(lease);expect(statements).toBe(1);
+  }finally{db.logger=previousLogger;}
+  const row=await store.get(actor,run.id);expect(row).toMatchObject({stepCount:1,reservedTokens:40,inputTokens:10,outputTokens:20});
+  await store.cancel(actor,run.id);
+  for(const mutation of [()=>store.consume(lease,{maxSteps:2,maxTokens:100},1),()=>store.recordUsage(lease,1,1),()=>store.heartbeat(lease),()=>store.fail(lease,'SYNTHETIC_FAILURE')])await expect(mutation()).rejects.toMatchObject({code:'AGENT_LEASE_LOST'});
+  expect((await store.get(actor,run.id)).status).toBe('cancelled');
 });
 it('allows one worker lease and fences a stale worker after lease expiry', async () => {
   const run = await store.create(request());

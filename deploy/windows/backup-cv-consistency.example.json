@@ -1,0 +1,16 @@
+{
+  "cvDirectory": "<isolated restored files>/uploads",
+  "sql": {
+    "serverInstance": ".\\SQLEXPRESS",
+    "database": "VIntern_RestoreTest_<numeric timestamp>_<numeric sequence>",
+    "trustServerCertificate": false,
+    "powerShell": {"path": "<Windows boot volume>/Program Files/PowerShell/7/pwsh.exe", "sha256": "<trusted SHA-256>"},
+    "readerScriptSha256": "<trusted SHA-256 of release Read-VInternRestoreCvReferences.ps1>"
+  },
+  "pageSize": 250,
+  "maxReferences": 100000,
+  "maxFileBytes": 5242880,
+  "maxTotalFileBytes": 268435456,
+  "minimumRemainingBytes": 1073741824,
+  "timeoutMs": 600000
+}

@@ -24,6 +24,7 @@ import { GithubInvitationsService } from '../src/github/github-invitations.servi
 import { CommunicationsService } from '../src/communications/communications.service';
 import { GithubWebhookService } from '../src/github/github-webhook.service';
 import { sealToken } from '../src/github/github-security';
+import { beginRepositoryCreation } from '../src/github/repository-creation-state';
 
 // Real SQL tests. Only the external OAuth exchange/identity HTTP transport is mocked.
 describe("GitHub OAuth and repository access on the current SQL schema", () => {
@@ -245,5 +246,57 @@ describe("GitHub OAuth and repository access on the current SQL schema", () => {
     } finally {
       await db.getRepository(User).update(admin.id, { status: 'active' });
     }
+  });
+  it('never replays an unknown repository-create outcome when subsequent readback is temporarily 404',async()=>{
+    const session=await db.getRepository(InternshipSession).save({code:randomUUID(),name:'Unknown creation fixture',leadInstructorId:owner.id,status:'active',startDate:new Date(),endDate:new Date(Date.now()+86400000)});
+    let posts=0,visible=false,remote:{id:number;name:string;owner:typeof centralIdentity;private:boolean;description:string;html_url:string;default_branch:string}|undefined;
+    const client={call:jest.fn(async(path:string,_token:string,method='GET',body?:{name:string;description:string})=>{
+      if(path==='/user')return centralIdentity;
+      if(path==='/user/repos'&&method==='POST'){posts++;remote={id:centralIdentity.id+123,name:body!.name,owner:centralIdentity,private:false,description:body!.description,html_url:'https://github.com/platform-owner/'+body!.name,default_branch:'main'};throw new TypeError('Synthetic response lost after acceptance');}
+      if(path.startsWith('/repos/')){if(!visible||!remote)throw new GithubApiError(404);return remote;}
+      throw Error('Unexpected fake creation endpoint');
+    })};
+    const repos=new GithubRepositoriesService(db,centralAuth,client as unknown as GithubClient,permissions,{register:jest.fn()} as unknown as GithubWebhookService,centralAccount,{} as GithubInvitationsService);
+    jest.spyOn(repos,'invite').mockResolvedValue({processed:0,skipped:0,batchLimit:20});
+    await repos.provision(session.id,owner.id);expect(posts).toBe(1);
+    await repos.provision(session.id,owner.id);expect(posts).toBe(1);
+    visible=true;await repos.provision(session.id,owner.id);expect(posts).toBe(1);expect((await repos.read(session.id))?.status).toBe('ready');
+  });
+  async function rejectedCreationFixture(upstreamStatus=429){
+    const session=await db.getRepository(InternshipSession).save({code:randomUUID(),name:'Creation recovery fixture',leadInstructorId:owner.id,status:'active',startDate:new Date(),endDate:new Date(Date.now()+86400000)}),counts={posts:0};
+    const client={call:jest.fn(async(path:string,_token:string,method='GET')=>{if(path==='/user')return centralIdentity;if(path==='/user/repos'&&method==='POST'){counts.posts++;throw new GithubApiError(upstreamStatus);}if(path.startsWith('/repos/'))throw new GithubApiError(404);throw Error('Unexpected fake creation endpoint');})};
+    const repos=new GithubRepositoriesService(db,centralAuth,client as unknown as GithubClient,permissions,{register:jest.fn()} as unknown as GithubWebhookService,centralAccount,{} as GithubInvitationsService);
+    return {session,counts,repos};
+  }
+  it('backs off definite creation rejections and stops automatic attempts at the terminal budget',async()=>{
+    const f=await rejectedCreationFixture();await f.repos.provision(f.session.id,owner.id);expect(f.counts.posts).toBe(1);expect((await f.repos.read(f.session.id))?.creationState).toBe('definite_failed');
+    await f.repos.provision(f.session.id,owner.id);expect(f.counts.posts).toBe(1);
+    for(let attempt=2;attempt<=3;attempt++){await db.query('UPDATE session_repositories SET nextCreationAttemptAt=DATEADD(second,-1,SYSUTCDATETIME()) WHERE sessionId=@0',[f.session.id]);await f.repos.provision(f.session.id,owner.id);expect(f.counts.posts).toBe(attempt);}
+    expect((await f.repos.read(f.session.id))?.creationState).toBe('exhausted');await f.repos.provision(f.session.id,owner.id);expect(f.counts.posts).toBe(3);expect((await db.query('SELECT COUNT(*) n FROM repository_creation_attempts WHERE sessionId=@0 AND status=\'rejected\'',[f.session.id]))[0].n).toBe(3);
+  });
+  it('recovers a crashed dispatch checkpoint conservatively without issuing a POST on missing readback',async()=>{
+    const f=await rejectedCreationFixture(),lease=randomUUID();
+    await db.query("INSERT INTO session_repositories(sessionId,ownerUserId,githubOwnerId,ownerLogin,repoName,status,leaseId,creationState) VALUES(@0,@1,@2,'platform-owner',@3,'provisioning',@4,'unattempted')",[f.session.id,admin.id,centralIdentity.id,'recovery-'+f.session.id,lease]);
+    const attempt=await beginRepositoryCreation(db,f.session.id,lease,owner.id);await db.query('UPDATE session_repositories SET updatedAt=DATEADD(minute,-4,SYSUTCDATETIME()) WHERE sessionId=@0',[f.session.id]);
+    await f.repos.provision(f.session.id,owner.id);expect(f.counts.posts).toBe(0);expect((await f.repos.read(f.session.id))?.creationState).toBe('uncertain');expect((await db.query('SELECT status,errorCode FROM repository_creation_attempts WHERE id=@0',[attempt]))[0]).toEqual({status:'uncertain',errorCode:'GITHUB_CREATION_INTERRUPTED'});
+  });
+  it('does not dispatch when its persistent attempt/audit transaction rolls back',async()=>{
+    const f=await rejectedCreationFixture();await db.query("CREATE TRIGGER dbo.creation_dispatch_audit_failure ON audit_logs AFTER INSERT AS BEGIN IF EXISTS(SELECT 1 FROM inserted WHERE action='github.repository_creation.dispatched') THROW 51000,'Synthetic dispatch audit failure',1; END");
+    try{await f.repos.provision(f.session.id,owner.id);expect(f.counts.posts).toBe(0);expect((await db.query('SELECT COUNT(*) n FROM repository_creation_attempts WHERE sessionId=@0',[f.session.id]))[0].n).toBe(0);expect((await f.repos.read(f.session.id))?.creationState).toBe('unattempted');}
+    finally{await db.query('DROP TRIGGER dbo.creation_dispatch_audit_failure');}
+  });
+  it.each([408,500,502,503,504])('treats POST HTTP %i as an unknown outcome rather than an automatic replay',async status=>{
+    const f=await rejectedCreationFixture(status);await f.repos.provision(f.session.id,owner.id);await f.repos.provision(f.session.id,owner.id);expect(f.counts.posts).toBe(1);expect((await f.repos.read(f.session.id))?.creationState).toBe('uncertain');
+  });
+  it('uses the SQL lease clock instead of application clock skew before recovering provisioning',async()=>{
+    const f=await rejectedCreationFixture();await db.query("INSERT INTO session_repositories(sessionId,ownerUserId,githubOwnerId,ownerLogin,repoName,status,leaseId,creationState) VALUES(@0,@1,@2,'platform-owner',@3,'provisioning',NEWID(),'unattempted')",[f.session.id,admin.id,centralIdentity.id,'clock-'+f.session.id]);
+    const original=Date.now(),clock=jest.spyOn(Date,'now').mockReturnValue(original+3600000);
+    try{await f.repos.provision(f.session.id,owner.id);expect(f.counts.posts).toBe(0);expect((await f.repos.read(f.session.id))?.status).toBe('provisioning');}finally{clock.mockRestore();}
+  });
+  it('rechecks session authority after readback and never dispatches from stale instructor context',async()=>{
+    const session=await db.getRepository(InternshipSession).save({code:randomUUID(),name:'Stale creation context',leadInstructorId:owner.id,status:'active',startDate:new Date(),endDate:new Date(Date.now()+86400000)});let posts=0;
+    const client={call:jest.fn(async(path:string,_token:string,method='GET')=>{if(path==='/user'){await db.getRepository(InternshipSession).update(session.id,{leadInstructorId:reader.id});return centralIdentity;}if(path==='/user/repos'&&method==='POST'){posts++;throw Error('Stale mutation forbidden');}throw new GithubApiError(404);})};
+    const repos=new GithubRepositoriesService(db,centralAuth,client as unknown as GithubClient,permissions,{register:jest.fn()} as unknown as GithubWebhookService,centralAccount,{} as GithubInvitationsService);
+    await expect(repos.provision(session.id,owner.id)).rejects.toMatchObject({status:403});expect(posts).toBe(0);expect((await db.query('SELECT COUNT(*) n FROM repository_creation_attempts WHERE sessionId=@0',[session.id]))[0].n).toBe(0);
   });
 });

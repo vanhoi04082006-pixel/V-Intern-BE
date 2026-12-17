@@ -6,7 +6,7 @@ import { RequirePermissions } from '../common/decorators/permissions.decorator';
 import { PaginationQueryDto } from '../common/pagination/pagination-query.dto';
 import { clientIp, userAgent } from '../common/types/request-info';
 import { PermissionsService } from '../rbac/permissions.service';
-import { CreateKpiPeriodDto, TransitionKpiPeriodDto, UpdateKpiPeriodDto } from './dto/kpi.dtos';
+import { CreateKpiPeriodDto, ListKpiPeriodsDto, TransitionKpiPeriodDto, UpdateKpiPeriodDto } from './dto/kpi.dtos';
 import { KpiService } from './kpi.service';
 
 @ApiTags('kpi-periods')
@@ -25,7 +25,7 @@ export class KpiPeriodsController {
   @Get()
   @RequirePermissions('kpi.view')
   @ApiOperation({ summary: 'List KPI periods (kpi.view; filter: status)' })
-  async list(@Query() query: PaginationQueryDto & { status?: string }) {
+  async list(@Query() query: ListKpiPeriodsDto) {
     return this.kpiService.listPeriods({ page: query.page, pageSize: query.pageSize, status: query.status });
   }
 

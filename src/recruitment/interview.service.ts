@@ -1,4 +1,6 @@
 import { assertCurrentQuestion } from './conversation-policy';
+import { isStalledEvaluation } from './interview-evaluation-lease';
+import { finishEvaluationAttempt } from './interview-evaluation-journal';
 import {
   ConflictException,
   Injectable,
@@ -8,6 +10,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In } from 'typeorm';
+import { isDeadlockViolation } from '../common/utils/db-errors';
 import { AuditLog } from '../audit/entities/audit-log.entity';
 import {
   INTERVIEW_ANSWER_MAX_LENGTH,
@@ -93,6 +96,12 @@ export class InterviewService {
       where: { sessionId: In(sessions.map(s => s.id)) },
     }) : [];
     const resultBySession = new Map(results.map(r => [r.sessionId.toLowerCase(), r]));
+    const cancelledIds = sessions.filter(s => s.status === 'cancelled').map(s => s.id);
+    const fullscreenEnds = cancelledIds.length ? await this.dataSource.getRepository(AuditLog).find({
+      select: { targetId: true },
+      where: { actorId: userId, targetType: 'interview_session', targetId: In(cancelledIds), action: 'interview.fullscreen.limit_exceeded' },
+    }) : [];
+    const fullscreenCancelled = new Set(fullscreenEnds.map(event => event.targetId?.toLowerCase()));
     return {
       items: sessions.map(s => {
         const result = resultBySession.get(s.id.toLowerCase());
@@ -100,6 +109,7 @@ export class InterviewService {
           id: s.id, roleCode: s.roleCode, status: s.status, attemptNumber: s.attemptNumber,
           startedAt: s.startedAt, submittedAt: s.submittedAt, evaluatedAt: s.evaluatedAt,
           questionCount: s.questionCount, result: result ? toResultResponse(result) : null,
+          ...(fullscreenCancelled.has(s.id.toLowerCase()) ? { endReason: 'FULLSCREEN_DEPARTURE_LIMIT' } : {}),
         };
       }),
       total,
@@ -283,6 +293,10 @@ export class InterviewService {
 
       const questions = await this.loadSanitizedQuestions(em, session, userId);
       return { session: this.toSessionView(session), questions: this.publicQuestions(questions, session) };
+    }).catch((error:unknown)=>{
+      // SQL Server 1205 guarantees this transaction was rolled back. Never replay start automatically.
+      if(isDeadlockViolation(error))throw conflict('INTERVIEW_ADMISSION_CONFLICT','Lịch phỏng vấn vừa được xử lý đồng thời. Hãy cập nhật trạng thái trước khi thử lại.');
+      throw error;
     });
     if ('blocked' in outcome) throw conflict(outcome.blocked.code,outcome.blocked.message);
     return outcome;
@@ -321,6 +335,18 @@ export class InterviewService {
     sessionQuestionId: string,
     answerText: string,
   ): Promise<{ id: string; sessionQuestionId: string; answeredAt: Date }> {
+    await this.expireIfOverdue(sessionId);
+    return this.dataSource.transaction(em => this.saveAnswerInTransaction(em, userId, sessionId, sessionQuestionId, answerText));
+  }
+
+  /** Internal composition point: meeting confirmation and the answer share ONE transaction. */
+  async saveAnswerInTransaction(
+    em: EntityManager,
+    userId: string,
+    sessionId: string,
+    sessionQuestionId: string,
+    answerText: string,
+  ): Promise<{ id: string; sessionQuestionId: string; answeredAt: Date }> {
     const trimmed = answerText.trim();
     if (trimmed.length < INTERVIEW_ANSWER_MIN_LENGTH || trimmed.length > INTERVIEW_ANSWER_MAX_LENGTH) {
       throw conflict(
@@ -328,8 +354,6 @@ export class InterviewService {
         `answerText must be between ${INTERVIEW_ANSWER_MIN_LENGTH} and ${INTERVIEW_ANSWER_MAX_LENGTH} characters.`,
       );
     }
-    await this.expireIfOverdue(sessionId);
-    return this.dataSource.transaction(async (em) => {
       // Lock the session row — serializes answer writes + submit (spec 57).
       const session = await this.lockOwnSession(em, userId, sessionId);
       if (session.status === 'expired') {
@@ -380,7 +404,6 @@ export class InterviewService {
         }),
       );
       return { id: created.id, sessionQuestionId: question.id, answeredAt: created.answeredAt };
-    });
   }
 
   /**
@@ -489,6 +512,7 @@ export class InterviewService {
   ): Promise<{ session: SanitizedSessionView; result: RecruitmentResultResponse | null; errorCode?: string }> {
     await this.dataSource.transaction(async (em) => {
       const session = await this.lockOwnSession(em, userId, sessionId);
+      await this.recoverInterruptedEvaluation(em, session);
       if (session.status !== 'evaluation_failed') {
         throw conflict(
           'INTERVIEW_NOT_RETRYABLE',
@@ -542,7 +566,7 @@ export class InterviewService {
     const session = await this.dataSource
       .getRepository(InterviewSession)
       .findOne({ where: { id: sessionId } });
-    if (!session || session.userId !== userId) {
+    if (!session || session.userId.toLowerCase() !== userId.toLowerCase()) {
       // 404 for BOTH unknown and foreign sessions — never leak existence.
       throw new NotFoundException({
         statusCode: 404,
@@ -550,7 +574,32 @@ export class InterviewService {
         message: 'Interview session not found.',
       });
     }
+    if (isStalledEvaluation(session)) {
+      return this.dataSource.transaction(async em => {
+        const locked = await this.lockOwnSession(em, userId, sessionId);
+        await this.recoverInterruptedEvaluation(em, locked);
+        return locked;
+      });
+    }
     return session;
+  }
+
+  /** Caller must hold the session row lock. Recovery never dispatches inference. */
+  async recoverInterruptedEvaluation(em: EntityManager, session: InterviewSession, source: 'owner' | 'worker' = 'owner'): Promise<boolean> {
+    if (!isStalledEvaluation(session)) return false;
+    await finishEvaluationAttempt(em, session, 'interrupted', 'INTERVIEW_EVALUATION_INTERRUPTED');
+    session.status = 'evaluation_failed';
+    await em.save(session);
+    await em.insert(AuditLog, {
+      actorId: source === 'owner' ? session.userId : null,
+      action: 'evaluation.interrupted',
+      targetType: 'interview_session',
+      targetId: session.id,
+      detail: JSON.stringify({ code: 'INTERVIEW_EVALUATION_INTERRUPTED', recovery: 'explicit_retry_required', source }),
+      ip: null,
+      userAgent: null,
+    });
+    return true;
   }
 
   /** Machine-checked transition with timestamp side effects. */

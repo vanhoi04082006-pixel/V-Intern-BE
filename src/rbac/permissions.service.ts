@@ -1,6 +1,6 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, Repository,type EntityManager } from 'typeorm';
 import { GroupMember } from '../groups/entities/group-member.entity';
 import { GroupRole } from '../groups/entities/group-role.entity';
 import { Permission } from './entities/permission.entity';
@@ -39,10 +39,10 @@ export class PermissionsService {
   }
 
   /** True when the user holds the named role DIRECTLY or via a group. */
-  async accessSnapshot(userId: string) {
+  async accessSnapshot(userId: string,reader?:Pick<EntityManager,'query'>) {
     // One fresh statement avoids repeated network/ORM work at every Agent boundary.
     // UNION keeps direct + group-inherited roles; LEFT JOIN preserves roles without grants.
-    const rows: Array<{ roleCode: string; permissionCode: string | null }> = await this.userRoles.query(`
+    const rows: Array<{ roleCode: string; permissionCode: string | null }> = await (reader??this.userRoles).query(`
       SELECT DISTINCT r.code roleCode,p.code permissionCode
       FROM (
         SELECT roleId FROM user_roles WHERE userId=@0
@@ -58,7 +58,8 @@ export class PermissionsService {
   }
 
   /** True when the user holds the named role DIRECTLY or via a group. */
-  async hasRole(userId: string, roleCode: string): Promise<boolean> {
+  async hasRole(userId: string, roleCode: string,reader?:Pick<EntityManager,'query'>): Promise<boolean> {
+    if(reader)return (await this.accessSnapshot(userId,reader)).roles.has(roleCode);
     const roleIds = await this.getEffectiveRoleIds(userId);
     if (roleIds.length === 0) return false;
     const roles = await this.roles.find({ where: roleIds.map((id) => ({ id })) });

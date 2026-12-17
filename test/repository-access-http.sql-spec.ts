@@ -6,6 +6,7 @@ import request from "supertest";
 import { AppModule } from "../src/app.module";
 import { ensureRbac } from "../src/bootstrap/ensure-rbac";
 import { accessFixture } from "./support/repository-access-fixture";
+import { RepositoryAccessQueue } from '../src/github/repository-access.queue';
 let app: INestApplication, db: DataSource;
 beforeAll(async () => {
   if (!/^VIntern_E2E_CI_\d+_\d+$/.test(process.env.E2E_DB_NAME ?? ""))
@@ -67,6 +68,30 @@ it("enforces login, staff permissions and session ownership while omitting crede
     /passwordHash|tokenCiphertext|not-a-login/,
   );
 });
+it('searches and pages all authorized repository-access history beyond fifty without leaking another session',async()=>{
+ const f=await accessFixture(db),teacher=await token(f.teacher,'instructor');
+ for(let i=0;i<55;i++)await accessFixture(db,{teacher:f.teacher,sessionId:f.sessionId});
+ const base=route(f.sessionId),read=(query:Record<string,string>)=>request(app.getHttpServer()).get(base).query(query).auth(teacher,{type:'bearer'});
+ const first=await read({page:'1',pageSize:'25'}).expect(200);expect(first.body).toMatchObject({total:56,page:1,pageSize:25});expect(first.body.items).toHaveLength(25);
+ const second=await read({page:'2',pageSize:'25'}).expect(200),third=await read({page:'3',pageSize:'25'}).expect(200);expect(third.body.items).toHaveLength(6);expect(new Set([...first.body.items,...second.body.items,...third.body.items].map((row:{id:string})=>row.id)).size).toBe(56);
+ const search=await read({search:f.jobId}).expect(200);expect(search.body.total).toBe(1);expect(search.body.items[0].id.toLowerCase()).toBe(f.jobId.toLowerCase());
+ expect((await read({status:'done'}).expect(200)).body.total).toBe(0);await read({pageSize:'1000'}).expect(400);await read({search:'%'}).expect(200).then(reply=>expect(reply.body.total).toBe(0));
+},30000);
+it('pages real attempt history for authorized staff/the job owner and never exposes private lease tokens',async()=>{
+ const f=await accessFixture(db),other=await accessFixture(db),teacher=await token(f.teacher,'instructor'),owner=await token(f.target,'intern'),foreign=await token(other.target,'intern'),queue=app.get(RepositoryAccessQueue);
+ for(let i=0;i<56;i++){const job=await queue.claim(f.sessionId);expect(job).not.toBeNull();expect(await queue.finish(job!,'retry','GITHUB_API_UNAVAILABLE',{kind:'remote_retry'},0)).toBe(true);}
+ const path=route(f.sessionId)+'/'+f.jobId;
+ await request(app.getHttpServer()).get(path).expect(401);
+ await request(app.getHttpServer()).get(path).auth(foreign,{type:'bearer'}).expect(403);
+ const first=await request(app.getHttpServer()).get(path).query({page:'1',pageSize:'25'}).auth(teacher,{type:'bearer'}).expect(200);expect(first.body.attempts).toMatchObject({total:56,page:1,pageSize:25});expect(first.body.attempts.items).toHaveLength(25);
+ const third=await request(app.getHttpServer()).get(path).query({page:'3',pageSize:'25'}).auth(teacher,{type:'bearer'}).expect(200);expect(third.body.attempts.items).toHaveLength(6);expect(JSON.stringify(first.body)).not.toMatch(/leaseToken|tokenCiphertext|effectJson|passwordHash/);
+ const ownPath='/api/v1/github/me/repository-access/'+f.jobId;
+ await request(app.getHttpServer()).get(ownPath).auth(foreign,{type:'bearer'}).expect(404);
+ const own=await request(app.getHttpServer()).get(ownPath).auth(owner,{type:'bearer'}).expect(200);expect(own.body.businessJob).toMatchObject({source:'repository_access_jobs',id:f.jobId.toUpperCase()});expect(own.body.attempts.total).toBe(56);
+ const operator=await token(other.teacher,'admin'),adminPath='/api/v1/admin/repository-access-jobs/'+f.jobId;
+ await request(app.getHttpServer()).get(adminPath).auth(owner,{type:'bearer'}).expect(403);const adminDetail=await request(app.getHttpServer()).get(adminPath).auth(operator,{type:'bearer'}).expect(200);expect(adminDetail.body.attempts.total).toBe(56);expect(adminDetail.headers['cache-control']).toBe('no-store');
+ await request(app.getHttpServer()).get(path).query({status:'done'}).auth(teacher,{type:'bearer'}).expect(400);
+},30000);
 it("requires a current revision and reason for scoped retry without creating a duplicate job", async () => {
   const f = await accessFixture(db),
     teacher = await token(f.teacher, "instructor"),

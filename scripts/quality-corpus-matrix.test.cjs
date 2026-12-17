@@ -1,0 +1,45 @@
+require('./project-storage.cjs')();
+const {test}=require('node:test'),assert=require('node:assert/strict'),path=require('node:path');
+const {collectCorpus}=require('./collect-quality-corpus.cjs'),folder=path.resolve(__dirname,'../docs/ai-quality/corpus-v3');
+function fixtureOutput(request){
+ if(request.task==='cv-quality-screening')return Object.fromEntries(['content','layout','presentation','readability'].map(key=>[key,{level:null,reason:'Fixture không chứng minh chất lượng ngữ nghĩa hoặc hình ảnh.',ref:null,quote:null,page:null}]));
+ if(request.task==='cv-analysis')return {confidence:0,missing:['No semantic assessment in deterministic fixture'],facts:[]};
+ if(request.task==='cv-role-match')return {roleCode:null,factIndexes:[],confidence:0,reason:'No supported semantic role match in fixture'};
+ if(request.task==='interview-coordination')return {slotId:null,reason:'No scheduling decision during read-only quality collection'};
+ if(request.task==='interview_next_question')return {message:request.input.plannedQuestion};
+ if(request.task==='clarify_interview_question')return {message:'Hãy làm rõ cách bạn kiểm chứng phương án trong tình huống được nêu.'};
+ if(request.task==='interview_follow_up')return {needsFollowUp:false,message:''};
+ if(request.task==='recruitment-evaluation')return {technicalScore:50,softSkillScore:50,criteria:['knowledge','communication','problem_solving','english','confidence','reasoning'].map(code=>({code,score:50,feedback:'Synthetic contract fixture; no semantic acceptance'})),strengths:[],weaknesses:['Fixture only'],feedback:'Provisional fixture output, never semantic acceptance.',recommendedRole:null};
+ if(request.task==='review_student_code')return {rubric:{functional:50,quality:50,testing:50,errors:50,security:50,dod:50},summary:'Static contract fixture without semantic findings.',findings:[],limitations:['No signed runner execution or human-reviewed quality claim']};
+ if(request.task==='sprint-plan')return {sprints:[{name:'Làm rõ yêu cầu và bằng chứng',goal:'Xác nhận yêu cầu với giảng viên',startDate:'2027-01-04',endDate:'2027-01-17',tasks:[]}],milestones:[]};
+ if(request.task==='ai-mentor')return {answer:'Đề xuất tham khảo: xác nhận nhiệm vụ với giảng viên trước khi triển khai.',summary:'Chưa có bằng chứng công việc hoàn thành.',followUps:[]};
+ if(request.task==='recommendation')return {recommendations:[{type:'next_task_focus',priority:'low',title:'Xác nhận nhiệm vụ',reason:'completedTaskCount=0',actions:['Trao đổi với giảng viên'],evidenceMetricCodes:['completedTaskCount']}],summary:'Đề xuất tham khảo, chưa có kết quả hoàn thành.'};
+ if(request.task==='evaluation-assistance')return {criterionSuggestions:[],strengths:[],improvementAreas:[],summary:'Chưa đủ bằng chứng để đề xuất điểm.',confidence:0};
+ if(request.task==='replacement-advice')return {candidateId:null,reason:'Chưa đủ bằng chứng để đề xuất ứng viên thay thế.',evidenceRefs:[request.input.incident.evidenceRef],limitations:['Giảng viên cần xem xét bằng chứng']};
+ if(request.task==='knowledge-agent-decision')return request.input.observations.length?{action:'final',toolName:'none',query:'',answer:'Chưa đủ dữ liệu để xác nhận điểm hoặc hành động nào.',citationIds:[],insufficientEvidence:true}:{action:'tool',toolName:'career_role',query:'',answer:'',citationIds:[],insufficientEvidence:false};
+ throw Error('Unexpected production task '+request.task);
+}
+test('all145 immutable samples collect all12 Agents plus CV quality with no semantic references, SQL mutations or human-label promotion',async()=>{
+ const routes=new Set(),tasks=new Set(),provider={forRequest:(_key,route)=>{routes.add(route.agentId);return {generateStructured:async(request,signal)=>{signal.throwIfAborted();tasks.add(request.task);assert.doesNotMatch(JSON.stringify(request.input),/reviewerRole|expectedConstraints|referenceAnswer|proposedCriteria|expectedConversationRules|scoreRange|AI_ASSISTED|advisory-/);return {provider:'mock',model:'explicit-protocol-fixture',latencyMs:1,inputTokens:null,outputTokens:null,data:request.validate(fixtureOutput(request))};}}}};
+ const result=await collectCorpus(folder,provider,{simulated:true,includeConversation:true,includeCoordination:true,maxDurationMs:60000,freeRam:()=>2147483648,freeDisk:()=>2147483648,storage:{extract:async()=>({segments:[{ref:'p1',text:'Synthetic parser boundary, no OCR or semantic assessment.'}]}),countPdfPages:async()=>1}});
+ assert.equal(result.status,'MOCK VERIFIED');assert.equal(result.records.length,145);assert.equal(result.excluded.length,0);assert.equal(result.unprocessed.length,0);assert.ok(result.records.every(record=>record.labelStatus==='AI_ASSISTED'&&record.status==='MOCK VERIFIED'));assert.equal(result.records.filter(record=>record.coordinationContext).length,50);assert.equal(result.records.filter(record=>record.conversationContext).length,65);assert.equal(result.observations.length,0);assert.equal(result.independentAcceptance,'BLOCKED BY MANUAL STEP');
+ assert.deepEqual([...routes].sort(),['cv-quality-screening','cv-analyst','role-matcher','interview-coordinator','interview-conversation','interview-evaluator','project-planner','code-reviewer','learning-mentor','performance-advisor','replacement-advisor','instructor-assistant','knowledge-assistant'].sort());assert.ok(tasks.has('interview-coordination'));assert.ok(tasks.has('clarify_interview_question'));assert.equal(result.modelCalls,431);
+ if(process.env.QUALITY_COLLECTOR_MATRIX_OUTPUT){const fs=require('node:fs'),root=path.resolve(__dirname,'../..'),output=require('./project-storage.cjs').resolveProjectPath(root,process.env.QUALITY_COLLECTOR_MATRIX_OUTPUT);fs.writeFileSync(output,JSON.stringify(result,null,2),{flag:'wx',mode:0o600});}
+});
+test('all13 Agent/task routes preserve technical-failure semantics for invalid output, outage, timeout and active cancellation',async()=>{
+ const {AiProviderUnavailableError}=require('../dist/ai/ai-errors'),cases=[['cv-quality-screening','cv-backend-excellent-vi'],['cv-analysis','cv-backend-excellent-vi'],['cv-role-match','cv-backend-excellent-vi'],['interview-coordination','cv-backend-excellent-vi'],['interview_next_question','interview-backend-excellent'],['recruitment-evaluation','interview-backend-excellent'],['review_student_code','code-correct'],...['project-planner','learning-mentor','performance-advisor','replacement-advisor','instructor-assistant','knowledge-assistant'].map(agent=>[agent==='knowledge-assistant'?'knowledge-agent-decision':({'project-planner':'sprint-plan','learning-mentor':'ai-mentor','performance-advisor':'recommendation','replacement-advisor':'replacement-advice','instructor-assistant':'evaluation-assistance'})[agent],'advisory-'+agent])];
+ const known=loadSamples();cases.find(row=>row[0]==='review_student_code')[1]=known.find(sample=>sample.kind==='code').id;
+ for(const [target,id]of cases)for(const failure of ['invalid','unavailable','timeout','cancelled']){
+  let targetCalls=0;const controller=new AbortController(),provider={forRequest:()=>({generateStructured:async(request,signal)=>{
+   if(request.task===target){targetCalls++;if(failure==='invalid')return {data:request.validate(null)};if(failure==='unavailable')throw new AiProviderUnavailableError();return new Promise((resolve,reject)=>{signal.addEventListener('abort',()=>reject(signal.reason),{once:true});if(failure==='cancelled')queueMicrotask(()=>controller.abort());});}
+   return {provider:'mock',model:'synthetic-fixture',latencyMs:1,data:request.validate(fixtureOutput(request))};
+  }})};
+  const result=await collectCorpus(folder,provider,{simulated:true,includeConversation:true,includeCoordination:true,sampleIds:[id],signal:controller.signal,callTimeoutMs:50,freeRam:()=>2147483648,freeDisk:()=>2147483648,storage:{extract:async()=>({segments:[{ref:'p1',text:'Synthetic fixture text without semantic verification.'}]}),countPdfPages:async()=>1}});
+  assert.equal(result.status,'FAILED',target+'/'+failure);assert.equal(result.records[0].automaticAssessment.decision,'technical_failure',target+'/'+failure);assert.equal(result.records[0].status,'FAILED');assert.ok(targetCalls>=1&&targetCalls<=2);if(failure!=='invalid')assert.equal(targetCalls,1,target+'/'+failure+' must not replay');if(failure==='timeout')assert.equal(result.records[0].errorCode,'AI_PROVIDER_TIMEOUT');assert.equal(result.independentAcceptance,'BLOCKED BY MANUAL STEP');
+ }
+ function loadSamples(){return require('./quality-review.cjs').loadCorpus(folder).samples;}
+});
+test('coordinator validates supplied slots and an invalid selection is technical failure without replay or a booking',async()=>{
+ const {collectCoordination}=require('./quality-coordination-contract.cjs');let calls=0;const record={};
+ await assert.rejects(()=>collectCoordination({caseKey:'a'.repeat(16),roleCode:'backend'},{generateStructuredWithRun:async invocation=>{calls++;invocation.request.validate({slotId:'10000000-0000-4000-8000-000000000099',reason:'Invented slot'});}},record),/COORDINATOR_SLOT_INVALID/);assert.equal(calls,1);assert.match(record.coordinationContext.contextHash,/^[a-f0-9]{64}$/);assert.equal(record.coordinationOutput,undefined);
+});

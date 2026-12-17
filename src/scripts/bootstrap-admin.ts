@@ -1,3 +1,4 @@
+import { writeCliLine } from './cli-output';
 import 'reflect-metadata';
 import 'dotenv/config';
 import { hash } from 'bcryptjs';
@@ -32,7 +33,7 @@ async function main(): Promise<void> {
   const ds = await dataSource.initialize();
   try {
     const rbac = await ensureRbac(ds);
-    console.log(
+    writeCliLine(
       `[bootstrap:admin] RBAC ensured — roles created: ${rbac.rolesCreated}, permissions created: ${rbac.permissionsCreated}, grants added: ${rbac.rolePermissionsAdded}.`,
     );
 
@@ -42,7 +43,7 @@ async function main(): Promise<void> {
 
     const existing = await users.findOne({ where: { email } });
     if (existing) {
-      console.log(`[bootstrap:admin] Admin user ${email} already exists — left untouched (idempotent).`);
+      writeCliLine(`[bootstrap:admin] Admin user ${email} already exists — left untouched (idempotent).`);
       return;
     }
 
@@ -60,7 +61,7 @@ async function main(): Promise<void> {
       }),
     );
     await userRoles.insert({ userId: admin.id, roleId: adminRole.id });
-    console.log(`[bootstrap:admin] Created initial admin ${email} (role: admin). Change the password after first login.`);
+    writeCliLine(`[bootstrap:admin] Created initial admin ${email} (role: admin). Change the password after first login.`);
   } finally {
     await ds.destroy();
   }

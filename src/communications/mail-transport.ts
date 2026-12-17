@@ -7,11 +7,17 @@ import type SMTPTransport from 'nodemailer/lib/smtp-transport';
 export type MailOutcome = { status: 'accepted' | 'retry' | 'dead' | 'uncertain'; code: string };
 export interface MailEnvelope { to: string; subject: string; html: string; text: string }
 export function classifySmtpError(error: unknown): MailOutcome {
-  const e = (error ?? {}) as { code?: string; command?: string; responseCode?: number };
+  const e = (error ?? {}) as { code?: string; originalCode?: string; timeoutType?: string; command?: string; responseCode?: number };
   if (e.responseCode && e.responseCode >= 500) return { status: 'dead', code: 'SMTP_REJECTED' };
   if (e.responseCode && e.responseCode >= 400) return { status: 'retry', code: 'SMTP_TEMPORARY' };
-  if (['CONN', 'EHLO', 'HELO', 'AUTH', 'MAIL FROM', 'RCPT TO'].includes(e.command ?? '') || (!e.command && ['ECONNECTION', 'EDNS', 'EAUTH'].includes(e.code ?? ''))) return { status: 'retry', code: 'SMTP_CONNECT_FAILED' };
-  // DATA/socket timeout may follow successful acceptance. Do not retry blindly.
+  // Nodemailer also reports post-DATA connection loss with command=CONN. That
+  // label alone is NOT a protocol-stage guarantee (covered by a real SMTP fixture).
+  const setupFailure=(!e.command||e.command==='CONN')&&(
+    ['EDNS','EAUTH','ECONNREFUSED'].includes(e.code??'')||e.originalCode==='ECONNREFUSED'||
+    e.code==='ETIMEDOUT'&&['CONNECT_TIMEOUT','GREETING_TIMEOUT','UPGRADE_TIMEOUT'].includes(e.timeoutType??'')
+  );
+  if (setupFailure || ['EHLO', 'HELO', 'AUTH', 'MAIL FROM', 'RCPT TO'].includes(e.command ?? '')) return { status: 'retry', code: 'SMTP_CONNECT_FAILED' };
+  // Unknown socket/connection timeout may follow successful acceptance. Keep it uncertain.
   return { status: 'uncertain', code: 'SMTP_ACCEPTANCE_UNKNOWN' };
 }
 

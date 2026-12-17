@@ -43,6 +43,7 @@ export class AgentsController {
       if (run.status !== 'failed' || !run.retryable) throw new AgentRuntimeError('AGENT_RUN_TERMINAL');
       if (run.attempts >= 3) throw new AgentRuntimeError('AGENT_RETRY_BUDGET');
       if (new Date(run.deadlineAt).getTime() <= Date.now()) throw new AgentRuntimeError('AGENT_RUN_EXPIRED');
+      await this.runtime.assertWorkerAvailable();
       void this.runtime.execute(actor, id, true).catch(() => undefined);
       return { id, accepted: true };
     });

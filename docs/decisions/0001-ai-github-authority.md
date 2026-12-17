@@ -20,4 +20,4 @@ Một PAT chung đơn giản hơn nhưng repo sai chủ và blast radius lớn. 
 
 ## Hệ quả
 
-OAuth App và runner/suites cần vận hành riêng. Thiếu cấu hình/evidence trả unavailable/inconclusive. Quyết định có manual override reason rõ và audit; không im lặng hạ chuẩn. Thêm GitHubprivate/organization ở tương lai phải cập nhật scopes/owner policy và tests, không thay publicaccount ownership hiện tại.
+OAuth App và runner/suites cần vận hành riêng. Thiếu cấu hình/evidence trả unavailable/inconclusive. Cập nhật được người dùng xác nhận ngày 08/12/2026: bỏ manual override; giảng viên chỉ đánh giá khi AI và kiểm thử mới nhất đề xuất đạt cho đúng commit, kể cả thao tác của Admin. Lưu accepted AI review ID trong audit của quyết định chính thức; không đổi ngưỡng rubric. Thêm GitHubprivate/organization ở tương lai phải cập nhật scopes/owner policy và tests, không thay publicaccount ownership hiện tại.

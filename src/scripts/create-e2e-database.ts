@@ -1,3 +1,4 @@
+import { writeCliLine } from './cli-output';
 import 'reflect-metadata';
 import 'dotenv/config';
 import { DataSource } from 'typeorm';
@@ -87,7 +88,7 @@ async function main(): Promise<void> {
     // 1) Create the database when missing. NEVER drop — the disposable
     //    lifetime of the database is owned by the CI environment.
     await master.query(creationSql);
-    console.log(`[create-e2e-database] database ready: ${dbName}`);
+    writeCliLine(`[create-e2e-database] database ready: ${dbName}`);
 
     // 2) Provision the app login/user (skipped when the app IS the admin, e.g. sa).
     if (appUser.toLowerCase() !== adminUser.toLowerCase()) {
@@ -102,9 +103,9 @@ async function main(): Promise<void> {
         await master.query(
           `CREATE LOGIN ${quoteIdentifier(appUser)} WITH PASSWORD = ${passwordLiteral}, CHECK_POLICY = OFF;`,
         );
-        console.log('[create-e2e-database] app login created (password never logged).');
+        writeCliLine('[create-e2e-database] app login created (password never logged).');
       } else {
-        console.log('[create-e2e-database] app login already exists (left untouched).');
+        writeCliLine('[create-e2e-database] app login already exists (left untouched).');
       }
 
       inDb = new DataSource({
@@ -129,10 +130,10 @@ async function main(): Promise<void> {
          END;`,
         [appUser],
       );
-      console.log(`[create-e2e-database] app user mapped in ${dbName} (db_owner — disposable env only).`);
+      writeCliLine(`[create-e2e-database] app user mapped in ${dbName} (db_owner — disposable env only).`);
     }
 
-    console.log('[create-e2e-database] PASS');
+    writeCliLine('[create-e2e-database] PASS');
     process.exit(0);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);

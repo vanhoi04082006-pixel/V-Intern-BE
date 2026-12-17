@@ -1,3 +1,4 @@
+import { writeCliLine } from './cli-output';
 import 'reflect-metadata';
 import 'dotenv/config';
 import { hash } from 'bcryptjs';
@@ -40,7 +41,7 @@ async function main(): Promise<void> {
   const ds = await dataSource.initialize();
   try {
     const rbac = await ensureRbac(ds);
-    console.log(
+    writeCliLine(
       `[seed:dev] RBAC ensured — roles created: ${rbac.rolesCreated}, permissions created: ${rbac.permissionsCreated}.`,
     );
 
@@ -55,7 +56,7 @@ async function main(): Promise<void> {
     for (const spec of DEV_USERS) {
       const existing = await users.findOne({ where: { email: spec.email } });
       if (existing) {
-        console.log(`[seed:dev] ${spec.email} exists — skipped (idempotent).`);
+        writeCliLine(`[seed:dev] ${spec.email} exists — skipped (idempotent).`);
         continue;
       }
       const role = await roles.findOne({ where: { code: spec.roleCode } });
@@ -77,7 +78,7 @@ async function main(): Promise<void> {
         body: 'Tài khoản demo (dev-only) đã sẵn sàng.',
         category: 'system',
       });
-      console.log(`[seed:dev] created ${spec.email} (${spec.roleCode}).`);
+      writeCliLine(`[seed:dev] created ${spec.email} (${spec.roleCode}).`);
     }
   } finally {
     await ds.destroy();

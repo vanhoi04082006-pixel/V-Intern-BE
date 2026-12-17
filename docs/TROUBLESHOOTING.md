@@ -110,7 +110,7 @@ Kiểm tra:
 - Review đang `running`, `inconclusive` hay `failed`?
 - Có suite đúng task/spec không?
 
-`inconclusive` nghĩa là **bằng chứng chưa đủ**, không phải bài đạt. Thiếu suite cần cấu hình hoặc chấm thủ công theo policy; không lấy test của sinh viên làm bộ test tin cậy.
+`inconclusive` nghĩa là **bằng chứng chưa đủ**, không phải bài đạt. Thiếu suite cần cấu hình bộ kiểm thử tin cậy rồi chạy lại theo lifecycle cho phép; không lấy test của sinh viên làm bộ test tin cậy. Theo quy định được xác nhận ngày 08/12/2026, không dùng chấm thủ công/`overrideReason` để bỏ qua AI: giảng viên chỉ xác nhận sau khi AI và kiểm thử đề xuất đạt cho đúng commit.
 
 ## 9. Chỉ số, KPI, báo cáo khác nhau
 

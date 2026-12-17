@@ -1,4 +1,20 @@
+import { TrackInterviewEvaluationAttempts1796724600000 } from './migrations/1796724600000-TrackInterviewEvaluationAttempts';
 import { CreateApplications1763241600000 } from './migrations/1763241600000-CreateApplications';
+import { CreateOperationalAlertHistory1796636400000 } from './migrations/1796636400000-CreateOperationalAlertHistory';
+import { CreateDomainWorkerOperations1796369400000 } from './migrations/1796369400000-CreateDomainWorkerOperations';
+import { AddCvProcessingPriority1796371500000 } from './migrations/1796371500000-AddCvProcessingPriority';
+import { CreateRepositoryAccessAttempts1796374800000 } from './migrations/1796374800000-CreateRepositoryAccessAttempts';
+import { TrackRepositoryCreationOutcome1796376000000 } from './migrations/1796376000000-TrackRepositoryCreationOutcome';
+import { TrackPlanningJobLifecycle1796380800000 } from './migrations/1796380800000-TrackPlanningJobLifecycle';
+import { RegisterPlanningWorker1796380800100 } from './migrations/1796380800100-RegisterPlanningWorker';
+import { TrackCodeReviewLifecycle1796401200000 } from './migrations/1796401200000-TrackCodeReviewLifecycle';
+import { CompleteCodeReviewWorker1796408400000 } from './migrations/1796408400000-CompleteCodeReviewWorker';
+import { SnapshotAdmissionCvHash1796530800000 } from './migrations/1796530800000-SnapshotAdmissionCvHash';
+import { CreateBackupHealthHistory1796575500000 } from './migrations/1796575500000-CreateBackupHealthHistory';
+import { CreateLocalAiAdmission1796256000000 } from './migrations/1796256000000-CreateLocalAiAdmission';
+import { IndexLocalAiAdmission1796256000100 } from './migrations/1796256000100-IndexLocalAiAdmission';
+import { CreateCvProcessingMonitor1796342400000 } from './migrations/1796342400000-CreateCvProcessingMonitor';
+import { IndexCvProcessingCorrelation1796342400100 } from './migrations/1796342400100-IndexCvProcessingCorrelation';
 import { CreateAiExecutionLedger1795996800100 } from './migrations/1795996800100-CreateAiExecutionLedger';
 import { AddMentorGenerationOrdering1795996800200 } from './migrations/1795996800200-AddMentorGenerationOrdering';
 import { AddAiDataGovernance1795996800400 } from './migrations/1795996800400-AddAiDataGovernance';
@@ -36,7 +52,15 @@ import { CreateClassLessons1761081600000 } from './migrations/1761081600000-Crea
 import { CreateImportedReviews1760995200000 } from './migrations/1760995200000-CreateImportedReviews';
 import { AddRoleManagement1760908800000 } from './migrations/1760908800000-AddRoleManagement';
 import { DataSource } from 'typeorm';
+import { CreateInterviewMeetings1796728500000 } from './migrations/1796728500000-CreateInterviewMeetings';
+import { TrackInterviewMeetingTurns1796729100000 } from './migrations/1796729100000-TrackInterviewMeetingTurns';
+import { TrackInterviewSpeechJobs1796777700000 } from './migrations/1796777700000-TrackInterviewSpeechJobs';
+import { TrackInterviewMeetingSignals1797309900000 } from './migrations/1797309900000-TrackInterviewMeetingSignals';
+import { RegisterInterviewEvaluationRecovery1797313000000 } from './migrations/1797313000000-RegisterInterviewEvaluationRecovery';
+import { TrackMeetingDisplaySignals1797321600000 } from './migrations/1797321600000-TrackMeetingDisplaySignals';
+import { StoreInterviewVideoSegments1797321700000 } from './migrations/1797321700000-StoreInterviewVideoSegments';
 import { databaseConfig } from '../config/configuration';
+import { databasePool } from '../config/database-pool';
 import { AddQuestionVersions1762204800000 } from './migrations/1762204800000-AddQuestionVersions';
 import { CreateLearningAlertDispatches1762291200000 } from './migrations/1762291200000-CreateLearningAlertDispatches';
 import { CreateReportSnapshots1761168000000 } from './migrations/1761168000000-CreateReportSnapshots';
@@ -72,6 +96,7 @@ export default new DataSource({
   type: 'mssql',
   database: name,
   options: { useUTC: true, encrypt, trustServerCertificate },
+  ...databasePool(process.env),
   synchronize: false,
   logging: false,
   entities: ENTITIES,
@@ -131,5 +156,28 @@ export default new DataSource({
     AddMentorGenerationOrdering1795996800200,
     AddSafeAgentEventOutbox1795996800300,
     AddAiDataGovernance1795996800400,
+    CreateLocalAiAdmission1796256000000,
+    IndexLocalAiAdmission1796256000100,
+    CreateCvProcessingMonitor1796342400000,
+    IndexCvProcessingCorrelation1796342400100,
+    CreateDomainWorkerOperations1796369400000,
+    AddCvProcessingPriority1796371500000,
+    CreateRepositoryAccessAttempts1796374800000,
+    TrackRepositoryCreationOutcome1796376000000,
+    TrackPlanningJobLifecycle1796380800000,
+    RegisterPlanningWorker1796380800100,
+    TrackCodeReviewLifecycle1796401200000,
+    CompleteCodeReviewWorker1796408400000,
+    SnapshotAdmissionCvHash1796530800000,
+    CreateBackupHealthHistory1796575500000,
+    CreateOperationalAlertHistory1796636400000,
+    TrackInterviewEvaluationAttempts1796724600000,
+    CreateInterviewMeetings1796728500000,
+    TrackInterviewMeetingTurns1796729100000,
+    TrackInterviewSpeechJobs1796777700000,
+    TrackInterviewMeetingSignals1797309900000,
+    RegisterInterviewEvaluationRecovery1797313000000,
+    TrackMeetingDisplaySignals1797321600000,
+    StoreInterviewVideoSegments1797321700000,
   ],
 });

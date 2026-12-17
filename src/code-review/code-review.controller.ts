@@ -1,4 +1,4 @@
-import { Controller, Get, Param, ParseUUIDPipe, Post } from "@nestjs/common";
+import { Controller, Get, Header, Param, ParseUUIDPipe, Post, Query } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
@@ -9,6 +9,11 @@ import { CodeReviewService } from "./code-review.service";
 @Controller("submissions")
 export class CodeReviewController {
   constructor(private readonly service: CodeReviewService) {}
+  @Get(":id/code-reviews/history")
+  @Header('Cache-Control', 'no-store')
+  history(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() principal: RequestPrincipal, @Query() query: Record<string, unknown>) {
+    return this.service.history(id, principal, query);
+  }
   @Get(":id/code-reviews") list(
     @Param("id", ParseUUIDPipe) id: string,
     @CurrentUser() principal: RequestPrincipal,

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "sources": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "label": "SQL, uploads and configuration artifact bundle",
+      "artifact": {
+        "bundle": "E:\\VIntern\\backup\\bundles\\REPLACE_WITH_VERIFIED_BUNDLE_ID",
+        "expectedManifestHash": "REPLACE_WITH_SEPARATELY_RETAINED_VERIFIED_MANIFEST_SHA256",
+        "lastAttemptReceipt": "E:\\VIntern\\backup\\receipts\\REPLACE_WITH_LAST_ATTEMPT_RECEIPT.json",
+        "maxAgeMs": 86400000,
+        "maxVerificationBytes": 16777216,
+        "maxEntries": 10000
+      }
+    }
+  ]
+}

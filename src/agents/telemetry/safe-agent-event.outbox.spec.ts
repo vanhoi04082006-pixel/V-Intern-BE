@@ -1,11 +1,21 @@
 import { ConfigService } from '@nestjs/config';
 import { AgentStateStore } from '../runtime/agent-state.store';
 import { SafeAgentEventOutbox } from './safe-agent-event.outbox';
+import { DomainWorkers } from '../../operations/domain-workers.service';
 
 const runId = 'a9b114d7-54ec-4dba-9b65-00893ef47a47';
 const enabled = { AGENT_LANGSMITH_ENABLED: 'true', LANGSMITH_API_KEY: 'fake-key', LANGSMITH_ENVIRONMENT: 'test', LANGSMITH_PROJECT_TEST: 'vintern-test' };
 
 describe('safe SQL diagnostic outbox', () => {
+  it('stops export claims at both pre-poll and transactional control boundaries', async () => {
+    const query = jest.fn(), transaction = jest.fn(async (work: (em: object) => unknown) => work({ query }));
+    const workers = { register: jest.fn(), canPoll: jest.fn().mockResolvedValue(false), beforeClaim: jest.fn().mockResolvedValue(false) };
+    const outbox = new SafeAgentEventOutbox({ db: { query, transaction } } as unknown as AgentStateStore, new ConfigService(enabled), workers as unknown as DomainWorkers);
+    expect(await outbox.claim()).toEqual([]); expect(transaction).not.toHaveBeenCalled();
+    workers.canPoll.mockResolvedValue(true);
+    expect(await outbox.claim()).toEqual([]); expect(transaction).toHaveBeenCalledTimes(1); expect(query).not.toHaveBeenCalled();
+    expect(workers.beforeClaim).toHaveBeenCalledWith(expect.objectContaining({ query }), 'telemetry_export');
+  });
   it('keeps the original insert shape and needs no migration while export is disabled', async () => {
     const query = jest.fn().mockResolvedValue([]);
     const outbox = new SafeAgentEventOutbox({ db: { query } } as unknown as AgentStateStore, new ConfigService({}));

@@ -1,5 +1,5 @@
 import { ConfigService } from "@nestjs/config";
-import { DataSource } from "typeorm";
+import { DataSource, EntityManager } from "typeorm";
 import { createServer, Server, Socket } from "node:net";
 import { randomUUID } from "node:crypto";
 import source from "../src/database/data-source";
@@ -196,9 +196,9 @@ describe("durable SQL mail queue", () => {
     );
     expect((await row(id)).sealedPayload).not.toContain("local-fixture-secret");
     expect(await w.preview(id)).toMatchObject({ redacted: true });
-    const query = db.query.bind(db);
-    const inheritedIsolation = jest.spyOn(db, 'query').mockImplementation((sql, params) => query(sql.includes('WITH due AS') ? 'SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;\n'+sql : sql, params));
-    try { await w.tick(); } finally { inheritedIsolation.mockRestore(); }
+    const query = EntityManager.prototype.query;
+    const inheritedIsolation = jest.spyOn(EntityManager.prototype, 'query').mockImplementation(function(this:EntityManager,sql:string,params?:unknown[]){return query.call(this,sql.includes('WITH due AS') ? 'SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;\n'+sql : sql,params);});
+    try { await w.tick(); expect(inheritedIsolation.mock.calls.some(([sql])=>sql.includes('WITH due AS'))).toBe(true); } finally { inheritedIsolation.mockRestore(); }
     expect(await row(id)).toMatchObject({
       status: "accepted",
       sealedPayload: null,

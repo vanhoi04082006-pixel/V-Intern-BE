@@ -147,6 +147,28 @@ async function fixture(proof = true) {
       )[0],
   };
 }
+it('persists pause across a new worker instance and resumes only fresh claims without external calls while paused',async()=>{
+  const f=await fixture();await db.query("UPDATE domain_queue_controls SET paused=1,version=version+1 WHERE queueKey='repository_access'");
+  try{
+    expect(await f.worker.tick(f.sessionId)).toMatchObject({processed:0});expect(f.client.call).not.toHaveBeenCalled();expect(await f.state()).toMatchObject({status:'pending',attempts:0});
+    const restarted=await fixture();expect(await restarted.worker.tick(restarted.sessionId)).toMatchObject({processed:0});expect(restarted.client.call).not.toHaveBeenCalled();await restarted.worker.onModuleDestroy();
+    await db.query("UPDATE domain_queue_controls SET paused=0,version=version+1 WHERE queueKey='repository_access'");
+    await f.worker.tick(f.sessionId);expect(await f.state()).toHaveProperty('status','done');expect(f.remote.deletes).toBe(1);
+  }finally{await db.query("UPDATE domain_queue_controls SET paused=0 WHERE queueKey='repository_access'");await f.worker.onModuleDestroy();}
+});
+it('honors worker suspension, drains a held reconciliation on shutdown and claims no next batch item',async()=>{
+  const f=await fixture(),id=f.queue.workers.register('repository_access',false,1);await f.queue.workers.heartbeat();
+  await db.query('UPDATE domain_workers SET suspended=1,version=version+1 WHERE id=@0',[id]);expect(await f.worker.tick(f.sessionId)).toMatchObject({processed:0});expect(f.client.call).not.toHaveBeenCalled();
+  await f.queue.workers.heartbeat();const [suspension]=await db.query('SELECT suspended FROM domain_workers WHERE id=@0',[id]);expect(suspension.suspended).toBe(true);await db.query('UPDATE domain_workers SET suspended=0,version=version+1 WHERE id=@0',[id]);
+  const call=jest.mocked(f.client.call),original=call.getMockImplementation()!;let entered!:()=>void,release!:()=>void;
+  const enteredPromise=new Promise<void>(resolve=>{entered=resolve;}),hold=new Promise<void>(resolve=>{release=resolve;});call.mockImplementationOnce(async(...args)=>{entered();await hold;return original(...args);});
+  const running=f.worker.tick(f.sessionId);let shutdown:Promise<void>|undefined,stopped=false,timer:ReturnType<typeof setTimeout>|undefined;
+  try{
+    await Promise.race([enteredPromise,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('Remote reconciliation not reached')),5000);})]);
+    shutdown=f.worker.onModuleDestroy().then(()=>{stopped=true;});await new Promise<void>(resolve=>setImmediate(resolve));expect(stopped).toBe(false);expect(await f.worker.tick(f.sessionId)).toMatchObject({processed:0});
+    release();expect(await running).toMatchObject({processed:1});await shutdown;expect(await f.state()).toHaveProperty('status','done');expect(f.remote.deletes).toBe(1);
+  }finally{release();if(timer)clearTimeout(timer);await running;await shutdown;}
+});
 it("cancels only a verified pending invitation and records the completed outcome", async () => {
   const f = await fixture();
   await f.worker.tick(f.sessionId);

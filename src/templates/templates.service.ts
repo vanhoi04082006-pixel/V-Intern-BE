@@ -29,7 +29,7 @@ export class TemplatesService {
     const rows: Array<{ mentorId: string | null }> = await db.query(
       `SELECT mentorId FROM projects ${manage ? 'WITH(UPDLOCK,HOLDLOCK)' : ''} WHERE id=@0`, [projectId]);
     if (!rows.length) throw new NotFoundException('Project not found.');
-    if (await this.permissions.hasRole(actor, 'admin')) return;
+    if (await this.permissions.hasRole(actor, 'admin',db)) return;
     const owner = rows[0].mentorId;
     if ((owner && owner.toLowerCase() !== actor.toLowerCase()) || (manage && !owner)) {
       throw new ForbiddenException({ code: 'PROJECT_SCOPE_FORBIDDEN', message: 'You do not manage this project.' });
@@ -296,11 +296,12 @@ export class TemplatesService {
     const tasks: Array<{ id: string; code: string; title: string; status: string }> = ids.length ? await this.db.query(`SELECT id,code,title,status FROM tasks WHERE projectId=@0 AND deletedAt IS NULL AND id IN (${ids.map((_, i) => `@${i + 1}`).join(',')})`, [task.projectId, ...ids]) : [];
     return { ...spec, dependencies: tasks.map(t => ({ taskId: t.id, code: t.code, title: t.title, status: t.status })), blocked: tasks.length !== ids.length || tasks.some(t => t.status !== 'done') };
   }
-  async projectContext(projectId: string, actor?: string) {
+  async projectContext(projectId: string, actor?: string,em?:EntityManager) {
     // Internal AI calls already enforce project/session management. HTTP
     // callers always supply the actor and must pass the same scope boundary.
-    if (actor) await this.assertProjectAccess(this.db, projectId, actor);
-    const rows: { snapshotJson: string; templateVersion: number }[] = await this.db.query('SELECT snapshotJson,templateVersion FROM template_runs WHERE projectId=@0',[projectId]);
+    const db=em??this.db;
+    if (actor) await this.assertProjectAccess(db, projectId, actor);
+    const rows: { snapshotJson: string; templateVersion: number }[] = await db.query('SELECT snapshotJson,templateVersion FROM template_runs WHERE projectId=@0',[projectId]);
     return rows.length ? { definition: JSON.parse(rows[0].snapshotJson) as object, templateVersion: rows[0].templateVersion } : null;
   }
   async ownLearningPackage(projectId: string, actor: string) {

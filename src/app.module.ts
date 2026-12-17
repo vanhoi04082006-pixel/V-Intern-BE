@@ -1,4 +1,7 @@
 import { CommunicationsModule } from './communications/communications.module';
+import { OperationalAlertsModule } from './operations/operational-alerts.module';
+import { DomainOperationsModule } from './operations/domain-operations.module';
+import { processHttpMetrics } from './common/http-metrics';
 import { ApplicationsModule } from './applications/applications.module';
 import { GithubModule } from './github/github.module';
 import { CareerRolesModule } from './career-roles/career-roles.module';
@@ -9,11 +12,13 @@ import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { SubmissionsModule } from './submissions/submissions.module';
 import { TemplatesModule } from './templates/templates.module';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD,APP_INTERCEPTOR } from '@nestjs/core';
+import { AiSimulationInterceptor } from './common/ai-simulation.interceptor';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import cookieParser from 'cookie-parser';
 import { appConfig, AppConfig } from './config/configuration';
+import { databasePool } from './config/database-pool';
 import { ENTITIES } from './database/entities';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
@@ -49,6 +54,8 @@ import { ReportsModule } from './reports/reports.module';
 
 @Module({
   imports: [
+    OperationalAlertsModule,
+    DomainOperationsModule,
     CommunicationsModule,
     ApplicationsModule,
     AdminSystemModule,
@@ -72,7 +79,7 @@ import { ReportsModule } from './reports/reports.module';
           synchronize: false,
           migrationsRun: false,
           logging: false,
-          requestTimeout: 15_000,
+          ...databasePool(process.env),
         };
       },
     }),
@@ -118,6 +125,7 @@ import { ReportsModule } from './reports/reports.module';
     AiGenerationModule,
   ],
   providers: [
+    { provide: APP_INTERCEPTOR, useClass: AiSimulationInterceptor },
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
@@ -131,6 +139,6 @@ export class AppModule implements NestModule {
   // cookie-parser at MODULE level for the same parity reason: the refresh
   // endpoint reads req.cookies, which Express never populates by itself.
   configure(consumer: MiddlewareConsumer): void {
-    consumer.apply(cookieParser()).forRoutes('*');
+    consumer.apply(processHttpMetrics.middleware,cookieParser()).forRoutes('*');
   }
 }

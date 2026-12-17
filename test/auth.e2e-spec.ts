@@ -1,8 +1,6 @@
 import { createDatabaseSql } from '../src/database/create-database-sql';
 import { createConnection } from 'node:net';
 import { randomUUID } from 'crypto';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { hash } from 'bcryptjs';
 import { INestApplication, ValidationPipe, VersioningType } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -50,6 +48,9 @@ function tcpReachable(host: string, port: number, timeoutMs = 2000): Promise<boo
 
 let app: INestApplication;
 let dataSource: DataSource;
+// These IDs belong only to this suite's disposable SQL fixture. Keeping them
+// in memory avoids shared output and source-tree writes during qualification.
+let seededUsers: { adminId: string; internId: string };
 
 beforeAll(async () => {
   if (!DB_NAME) {
@@ -155,7 +156,7 @@ beforeAll(async () => {
     );
     await userRoles.insert({ userId: intern.id, roleId: internRole.id });
   }
-  writeFileSync(join(__dirname, 'e2e-ids.json'), JSON.stringify({ adminId: admin.id, internId: intern.id }));
+  seededUsers = { adminId: admin.id, internId: intern.id };
 }, 120_000);
 
 afterAll(async () => {
@@ -421,7 +422,7 @@ describe('Platform core e2e — auth + RBAC + pagination + health', () => {
   it('user detail never returns password hashes; role grants and group roles reflect actual SQL', async () => {
     const admin = await login('e2e-admin@vintern.test', 'E2e-Password-1');
     const token = admin.body.accessToken as string;
-    const ids = JSON.parse(readE2EIds()) as { adminId: string; internId: string };
+    const ids = seededUsers;
     const detail = await request(apiBase()).get(`/api/v1/users/${ids.internId}`).set('Authorization', `Bearer ${token}`);
     expect(detail.status).toBe(200);
     expect(detail.body).not.toHaveProperty('passwordHash');
@@ -498,9 +499,7 @@ describe('Platform core e2e — auth + RBAC + pagination + health', () => {
 
   it('notification ownership: user cannot read/mark another user’s notification', async () => {
     // e2e-intern has a welcome notification? ensure via direct DB insert if none.
-    const ids = JSON.parse(
-      readE2EIds(),
-    ) as { adminId: string; internId: string };
+    const ids = seededUsers;
     const notifications = dataSource.getRepository('Notification' as never) as {
       findOne: (o: unknown) => Promise<{ id: string } | null>;
       insert: (o: unknown) => Promise<unknown>;
@@ -519,8 +518,3 @@ describe('Platform core e2e — auth + RBAC + pagination + health', () => {
     expect(res.body.code).toBe('NOTIFICATION_FORBIDDEN');
   });
 });
-
-function readE2EIds(): string {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  return require('node:fs').readFileSync(join(__dirname, 'e2e-ids.json'), 'utf8');
-}

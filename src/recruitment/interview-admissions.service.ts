@@ -8,6 +8,8 @@ import { ConfigService } from "@nestjs/config";
 import { DataSource, EntityManager } from "typeorm";
 import { AuditLog } from "../audit/entities/audit-log.entity";
 import { ADMISSION_GRACE_MS, admissionWindow } from "./admission-window";
+import { recordCvProcessing } from '../applications/cv-processing-journal';
+import { DomainWorkers } from '../operations/domain-workers.service';
 
 interface Application {
   id: string;
@@ -43,11 +45,13 @@ export class InterviewAdmissionsService
 {
   private timer?: ReturnType<typeof setInterval>;
   private running = false;
+  private stopping = false;
   private readonly logger = new Logger(InterviewAdmissionsService.name);
   constructor(
     private readonly db: DataSource,
     private readonly config: ConfigService,
-  ) {}
+    private readonly workers:DomainWorkers=new DomainWorkers(db,config),
+  ) {this.workers.register('admission_no_show',this.config.get('NODE_ENV')!=='test'&&this.config.get('APPLICATION_WORKER_ENABLED','false')==='true',1);}
   now() {
     return new Date();
   }
@@ -58,8 +62,11 @@ export class InterviewAdmissionsService
     applicationId?: string,
   ): Promise<AdmissionEntry | null> {
     const hint = lock ? "WITH(UPDLOCK,HOLDLOCK)" : "";
+    // Keep admission lock order on the user index. The monitor's createdAt index otherwise
+    // holds broad RangeS-U locks while waiting on the CV PK, which cycles with no-show updates.
+    const applicationHint = lock ? 'WITH(UPDLOCK,HOLDLOCK,INDEX(IX_cv_application_user))' : '';
     const [application]: Application[] = await em.query(
-      `SELECT TOP(1) id,userId,status FROM cv_applications ${hint} WHERE userId=@0 ${applicationId ? "AND id=@1" : ""} ORDER BY createdAt DESC,id DESC`,
+      `SELECT TOP(1) id,userId,status FROM cv_applications ${applicationHint} WHERE userId=@0 ${applicationId ? "AND id=@1" : ""} ORDER BY createdAt DESC,id DESC`,
       applicationId ? [userId, applicationId] : [userId],
     );
     if (!application) return null;
@@ -155,6 +162,7 @@ export class InterviewAdmissionsService
       "UPDATE cv_applications SET status='deferred',lastCode='INTERVIEW_NO_SHOW',updatedAt=@1 WHERE id=@0",
       [entry.application.id, now.toISOString()],
     );
+    await recordCvProcessing(em,entry.application.id,'no_show');
     await em.query(
       "UPDATE mail_outbox SET status='cancelled',sealedPayload=NULL WHERE eventKey LIKE @0 AND status IN('pending','uncertain','dead')",
       [`booking:${b.id}:${b.version}:%`],
@@ -190,8 +198,10 @@ export class InterviewAdmissionsService
     const b = entry?.booking;
     if (!entry || !b) return;
     await em.query(
-      `INSERT INTO interview_admissions(bookingId,bookingVersion,applicationId,userId,slotId,roleCode,startsAt,endsAt,sessionId,startedAt,cvRevision,cvFileId,cvFileFormat,cvFactsJson)
-      SELECT @0,@1,@2,@3,@4,@5,@6,@7,@8,@9,revision,fileId,fileFormat,factsJson FROM cv_applications WHERE id=@2`,
+      `INSERT INTO interview_admissions(bookingId,bookingVersion,applicationId,userId,slotId,roleCode,startsAt,endsAt,sessionId,startedAt,cvRevision,cvFileId,cvFileFormat,cvFactsJson,cvFileSha256)
+      SELECT @0,@1,@2,@3,@4,@5,@6,@7,@8,@9,revision,fileId,fileFormat,factsJson,
+       CASE WHEN fileId IS NOT NULL AND LEN(fileSha256)=64 AND LOWER(fileSha256) COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^0-9a-f]%'
+        THEN LOWER(fileSha256) ELSE NULL END FROM cv_applications WHERE id=@2`,
       [
         b.id,
         b.version,
@@ -211,9 +221,11 @@ export class InterviewAdmissionsService
     );
   }
   async sweep(now = this.now()) {
-    if (this.running) return 0;
+    if (this.running||this.stopping) return 0;
     this.running = true;
+    this.workers.observe('admission_no_show',1,false,true);
     try {
+      if(!await this.workers.canPoll('admission_no_show'))return 0;
       const rows: Array<{ userId: string; applicationId: string }> =
         await this.db.query(
           `SELECT TOP(100) a.userId,a.id applicationId FROM cv_applications a JOIN interview_bookings b ON b.applicationId=a.id JOIN interview_slots s ON s.id=b.slotId
@@ -222,8 +234,11 @@ export class InterviewAdmissionsService
           [new Date(now.getTime() - ADMISSION_GRACE_MS).toISOString()],
         );
       let count = 0;
-      for (const row of rows)
+      for (const row of rows){
+        if(this.stopping)break;
         count += await this.db.transaction(async (em) => {
+          // Background scan only. Interactive admission rules remain authoritative.
+          if(!await this.workers.beforeClaim(em,'admission_no_show'))return 0;
           const entry = await this.entry(
             em,
             row.userId,
@@ -232,9 +247,11 @@ export class InterviewAdmissionsService
           );
           return entry && (await this.noShow(em, entry, now)) ? 1 : 0;
         });
+      }
       return count;
     } finally {
       this.running = false;
+      this.workers.observe('admission_no_show',0,this.stopping);
     }
   }
   onApplicationBootstrap() {
@@ -250,8 +267,10 @@ export class InterviewAdmissionsService
     }, 30000);
     this.timer.unref();
   }
-  onModuleDestroy() {
+  async onModuleDestroy() {
+    this.stopping=true;this.workers.observe('admission_no_show',this.running?1:0,true);
     if (this.timer) clearInterval(this.timer);
+    const deadline=Date.now()+25000;while(this.running&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
   }
 }
 export type ScheduledInterview = Awaited<

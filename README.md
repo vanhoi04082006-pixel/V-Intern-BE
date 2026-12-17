@@ -8,7 +8,7 @@
 [![Grading runner](https://github.com/vanhoi04082006-pixel/V-Intern-BE/actions/workflows/grading-runner.yml/badge.svg?branch=main)](https://github.com/vanhoi04082006-pixel/V-Intern-BE/actions/workflows/grading-runner.yml)
 ![NestJS](https://img.shields.io/badge/NestJS-11-e0234e?logo=nestjs)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript)
-![SQL Server](https://img.shields.io/badge/SQL_Server-2019-cc2927?logo=microsoftsqlserver)
+![SQL Server](https://img.shields.io/badge/SQL_Server-Versioned_schema-cc2927?logo=microsoftsqlserver)
 ![Jest](https://img.shields.io/badge/Jest-29-c21325?logo=jest)
 
 [Quick start](#quick-start) · [Tài liệu](docs/README.md) · [Kiến trúc](docs/architecture/domain-model.md) · [API](docs/api/README.md) · [Database](docs/database/MIGRATION_POLICY.md)
@@ -21,7 +21,7 @@
 
 V-Intern mô phỏng một kỳ thực tập phần mềm có đầy đủ vòng đời: ứng viên làm bài tuyển dụng, giảng viên mở phiên và phân công, sinh viên nhận dự án/Sprint/task, nộp bài qua GitHub, hệ thống chấm và giảng viên quyết định, cuối kỳ tổng hợp đánh giá — KPI — lương ảo — chứng nhận.
 
-Backend là nơi giữ **quyền quyết định**: danh tính, phân quyền, trạng thái dữ liệu, công thức điểm, điều kiện chuyển bước và bằng chứng. AI chỉ tạo đề xuất/nội dung; con người và policy chốt kết quả.
+Backend là nơi giữ **quyền quyết định**: danh tính, phân quyền, trạng thái dữ liệu, công thức điểm, điều kiện chuyển bước và bằng chứng. AI tạo đề xuất/nội dung; backend policy chốt tuyển dụng tự động theo luồng hiện hành, giảng viên xác nhận điểm ở luồng chấm bài.
 
 | Vai trò | Backend cung cấp |
 |---|---|
@@ -37,7 +37,7 @@ flowchart LR
   FE[Next.js frontend] -->|/api/v1 + Bearer| API[NestJS API]
   API --> G[Guard · DTO · permission]
   G --> S[Service / policy]
-  S --> DB[(SQL Server 2019)]
+  S --> DB[(SQL Server)]
   S --> AI[AI provider]
   S --> GH[GitHub]
   S --> R[Isolated grading runner]
@@ -154,8 +154,8 @@ npm test
 npm run build
 ```
 
-- **Unit:** policy, calculator, parser, guard, service — hiện **113 suite / 849 test**.
-- **SQL/HTTP E2E:** DTO/guard/service/transaction trên database riêng — hiện **34 suite / 316 test** trong CI.
+- **Unit:** policy, calculator, parser, guard, service — hiện **160 suite / 1.198 test** (qualification local bắt đầu 03/12/2026).
+- **SQL/HTTP E2E:** DTO/guard/service/transaction trên database riêng — hiện **68 suite / 540 test** trong qualification SQL/E2E local với fixture riêng; đây không phải xác nhận CI remote cho working tree hiện tại.
 - **Schema audit:** bảng, sequence, unique index, CHECK, kiểu dữ liệu sau migration.
 - **Provider/runner:** fixture deterministic cho CI; live GitHub/AI/Docker kiểm riêng, không gọi là unit test.
 
@@ -200,14 +200,25 @@ CI `backend-ci` chạy lint → unit → build → SQL Server 2019 disposable �
 | Hạng mục | Giá trị |
 |---|---|
 | Nhánh chính | `main` |
-| Commit | `ca60e16` |
+| Source snapshot | Working tree local; dùng `git rev-parse HEAD` và `git status` để xác định chính xác |
 | API | NestJS `/api/v1`, Swagger `/api/docs` |
-| Database | SQL Server 2019, migration có version |
-| Unit test | 849 (113 suite) |
-| E2E | 34 suite / 316 test |
+| Database | SQL Server, migration có version; máy local đo được Express 17.0.1000.7, CI SQL 2019 là gate riêng |
+| Unit test local | 1.198 (160 suite) |
+| SQL/E2E local | 68 suite / 540 test, fake external integrations |
 | Phạm vi | Local + CI; chưa production |
 
-> Repository nội bộ. Thông tin đăng nhập, khóa, `.env` và cấu hình provider được bàn giao qua kênh riêng.
+> Thông tin đăng nhập, khóa, `.env` và cấu hình provider được quản lý riêng, không commit vào repository.
+
+## AI development và Ollama production
+
+Máy development chạy build/test và synthetic AI không cần Ollama. Unified `AiService` hỗ trợ Ollama local/private remote, workload model map, strict structured output và SQL admission; không tự tải model hoặc fallback production sang mock/cloud. Admin có trạng thái thật, giới hạn tài nguyên, configuration có audit/version, probe có kiểm soát và domain-job projection.
+
+- [Báo cáo implementation và giới hạn qualification](docs/production-readiness/V_INTERN_PRODUCTION_READINESS_REPORT.md)
+- [Cấu hình môi trường](docs/production-readiness/01_ENVIRONMENTS_AND_OPERATIONS.md)
+- [Windows services, backup/restore và rollback](docs/production-readiness/02_WINDOWS_DEPLOYMENT.md)
+- [Kiểm thử đã chạy và tải đã đo](docs/production-readiness/06_TEST_RESULTS.md)
+
+Migrations admission chỉ được qualification trên DB synthetic trong đợt này. Chưa deploy primary hoặc xác nhận năng lực inference thực của Ollama; xem [risks/gates](docs/production-readiness/07_RISKS_AND_DECISIONS.md) trước phát hành.
 
 ## Triển khai production
 

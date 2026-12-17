@@ -11,6 +11,8 @@ import { AgentStateStore, type AgentRunRecord } from './agent-state.store';
 import { SqlAgentCheckpointer } from './sql-agent-checkpointer';
 import { KnowledgeAgentTools } from './knowledge-agent.tools';
 import { AgentTelemetry } from './agent-telemetry.service';
+import { ConfigService } from '@nestjs/config';
+import { DomainWorkers } from '../../operations/domain-workers.service';
 
 const graphState = Annotation.Root({ question: Annotation<string>, observations: Annotation<AgentObservation[]>, decision: Annotation<AgentDecision>, answer: Annotation<AgentAnswer> });
 const { budget } = knowledgeAssistant;
@@ -19,13 +21,23 @@ const { budget } = knowledgeAssistant;
 export class AgentRuntimeService implements OnModuleInit, OnModuleDestroy {
   private recovery?: ReturnType<typeof setInterval>;
   private readonly active = new Set<string>();
-  constructor(private readonly state: AgentStateStore, private readonly tools: KnowledgeAgentTools, private readonly ai: AiService, private readonly telemetry: AgentTelemetry) {}
+  private stopping = false;
+  private recovering = false;
+  constructor(private readonly state: AgentStateStore, private readonly tools: KnowledgeAgentTools, private readonly ai: AiService, private readonly telemetry: AgentTelemetry,
+    private readonly config: ConfigService = new ConfigService(), private readonly workers: DomainWorkers = new DomainWorkers(state.db, config)) {
+    this.workers.register('knowledge_recovery', this.config.get('NODE_ENV') !== 'test' && this.config.get('KNOWLEDGE_RECOVERY_WORKER_ENABLED', 'true') === 'true', 4);
+  }
   onModuleInit() {
-    if (process.env.NODE_ENV === 'test') return;
+    if (this.config.get('NODE_ENV') === 'test' || this.config.get('KNOWLEDGE_RECOVERY_WORKER_ENABLED', 'true') !== 'true') return;
     this.recovery = setInterval(() => { void this.recover().catch(() => undefined); }, 15000);
     this.recovery.unref();
   }
-  onModuleDestroy() { if (this.recovery) clearInterval(this.recovery); }
+  async onModuleDestroy() {
+    this.stopping = true; this.workers.observe('knowledge_recovery', this.active.size, true);
+    if (this.recovery) clearInterval(this.recovery);
+    const deadline = Date.now() + 25000;
+    while ((this.active.size || this.recovering) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
+  }
   async create(actor: string, raw: Record<string, unknown>) {
     const keys = Object.keys(raw);
     if (keys.some(key => !['requestId', 'question', 'roleCode'].includes(key)) || typeof raw.requestId !== 'string') throw new AgentRuntimeError('AGENT_INPUT_INVALID');
@@ -49,21 +61,49 @@ export class AgentRuntimeService implements OnModuleInit, OnModuleDestroy {
     if(cancelled.status==='cancelled')await this.ai.cancelExecution?.(actor,id);
     return this.view(cancelled);
   }
-  private view(row: AgentRunRecord) {
+  private async view(row: AgentRunRecord) {
+    let waitingForWorkerControl: boolean | null = null;
+    if (row.status === 'queued' || row.status === 'failed' && row.retryable) {
+      try { waitingForWorkerControl = !await this.workers.canPoll('knowledge_recovery'); } catch { /* Unknown availability is not an AI rejection. */ }
+    }
     return { id: row.id, requestId: row.requestId, agentId: row.agentId, agentVersion: row.agentVersion, status: row.status, steps: row.stepCount, attempts: row.attempts,
       inputTokens: row.inputTokens, outputTokens: row.outputTokens, errorCode: row.errorCode, retryable: row.retryable,
-      output: row.outputJson ? JSON.parse(row.outputJson) as AgentAnswer : null, createdAt: row.createdAt, updatedAt: row.updatedAt, deadlineAt: row.deadlineAt };
+      output: row.outputJson ? JSON.parse(row.outputJson) as AgentAnswer : null, createdAt: row.createdAt, updatedAt: row.updatedAt, deadlineAt: row.deadlineAt, waitingForWorkerControl };
   }
   async recover() {
-    const rows = await this.state.recoverable();
-    for (const row of rows) if (!this.active.has(row.id)) void this.execute(row.actorId, row.id).catch(() => undefined);
+    if (this.stopping || this.recovering) return;
+    this.recovering = true;
+    try {
+      // Existing expiry maintenance remains active even when new claims are paused.
+      const rows = await this.state.recoverable();
+      if (!await this.workers.canPoll('knowledge_recovery')) return;
+      for (const row of rows) {
+        if (this.stopping || this.active.size >= 4) break;
+        if (!this.active.has(row.id.toLowerCase())) void this.execute(row.actorId, row.id).catch(() => undefined);
+      }
+    } finally { this.recovering = false; }
   }
   async execute(actor: string, id: string, resume = false) {
+    if (this.stopping) throw new AgentRuntimeError('AGENT_WORKER_STOPPING', true);
+    const key = id.toLowerCase();
+    if (this.active.has(key)) throw new AgentRuntimeError('AGENT_RUN_BUSY', true);
+    if (this.active.size >= 4) throw new AgentRuntimeError('AGENT_WORKER_BUSY', true);
+    this.active.add(key); this.workers.observe('knowledge_recovery', this.active.size, false, true);
+    try { await this.executeRun(actor, id, resume); }
+    finally { this.active.delete(key); this.workers.observe('knowledge_recovery', this.active.size, this.stopping); }
+  }
+  async assertWorkerAvailable() {
+    if (this.stopping) throw new AgentRuntimeError('AGENT_WORKER_STOPPING', true);
+    if (this.active.size >= 4) throw new AgentRuntimeError('AGENT_WORKER_BUSY', true);
+    if (!await this.workers.canPoll('knowledge_recovery')) throw new AgentRuntimeError('AGENT_WORKER_PAUSED', true);
+  }
+  private async executeRun(actor: string, id: string, resume: boolean) {
     const row = await this.state.get(actor, id), input = agentInputSchema.parse(JSON.parse(row.inputJson) as unknown);
     await this.tools.authorize(actor, input.roleCode);
     const policy = this.ai.routingPolicy('knowledge-assistant', actor) ?? knowledgeAssistant.policyVersion;
     if (row.agentId !== knowledgeAssistant.id || row.agentVersion !== knowledgeAssistant.version || row.promptVersion !== knowledgeAssistant.promptVersion || row.policyVersion !== policy) throw new AgentRuntimeError('AGENT_VERSION_UNAVAILABLE');
-    const lease = await this.state.claim(id, 60000, resume); this.active.add(id);
+    if (!await this.workers.canPoll('knowledge_recovery')) throw new AgentRuntimeError('AGENT_WORKER_PAUSED', true);
+    const lease = await this.state.claim(id, 60000, resume, this.workers);
     const heartbeat = setInterval(() => { void this.state.heartbeat(lease, 60000).catch(() => undefined); }, 10000); heartbeat.unref();
     const began = Date.now();
     try {
@@ -136,6 +176,6 @@ export class AgentRuntimeService implements OnModuleInit, OnModuleDestroy {
         if (expired) await this.state.expire(lease); else await this.state.fail(lease, code, retryable);
         await this.telemetry.record(id, 'failed', { status: 'failed', errorCode: expired ? 'AGENT_RUN_EXPIRED' : code, latencyMs: Date.now() - began });
       }
-    } finally { clearInterval(heartbeat); this.active.delete(id); }
+    } finally { clearInterval(heartbeat); }
   }
 }

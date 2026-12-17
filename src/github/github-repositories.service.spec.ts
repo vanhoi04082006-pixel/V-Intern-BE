@@ -46,6 +46,7 @@ function fixture(
     leaseId: "lease",
     updatedAt: new Date(),
     errorCode: null,
+    creationState: 'legacy_unknown', creationRetryCount: 0, creationAttemptId: null as string | null,
     ...options.repository,
   };
   const members = options.members ?? [
@@ -78,6 +79,7 @@ function fixture(
   const query = jest.fn(
     async (sql: string, params: unknown[] = []): Promise<unknown[]> => {
       if (sql === 'SELECT SYSUTCDATETIME() utcNow') return [{ utcNow: new Date() }];
+      if (sql === "SELECT id FROM users WHERE id=@0 AND status='active'") return [{ id: params[0] }];
       if (sql.includes('SELECT * FROM session_repo_members')) return memberStates.has(String(params[1])) ? [memberStates.get(String(params[1]))!] : [];
       if (sql.includes('SET leaseToken=@2')) { Object.assign(memberStates.get(String(params[1]))!, { leaseToken: params[2] }); return []; }
       if (sql.includes('INSERT INTO session_repo_members')) { memberStates.set(String(params[1]), { userId: params[1], status: 'not_connected', invitationId: null, githubUserId: null, lastCheckedAt: null, leaseUntil: null, errorCode: null }); return []; }
@@ -92,14 +94,15 @@ function fixture(
           },
         ];
       if (/SELECT.*FROM session_repositories/is.test(sql))
-        return exists ? [{ ...repository }] : [];
+        return exists ? [{ ...repository, utcNow: new Date(), leaseActive: 0 }] : [];
       if (sql.startsWith('INSERT INTO session_repositories')) {
         exists = true;
-        Object.assign(repository, { ownerUserId: params[1], repoName: params[3], githubOwnerId: params[5], status: 'provisioning' });
+        Object.assign(repository, { ownerUserId: params[1], repoName: params[3], githubOwnerId: params[5], status: 'provisioning', leaseId: params[4], creationState: 'unattempted' });
         remote.name = repository.repoName;
         return [];
       }
-      if (sql.includes("SET status='ready'")) { repository.status = 'ready'; return []; }
+      if (sql.includes("SET creationState='dispatching'")) { Object.assign(repository, { creationState: 'dispatching', creationAttemptId: params[2], creationRetryCount: repository.creationRetryCount + 1 }); return []; }
+      if (sql.includes("SET status='ready'")) { repository.status = 'ready'; repository.creationState = 'confirmed'; return [{ creationAttemptId: repository.creationAttemptId }]; }
       if (sql.startsWith('SELECT m.userId,c.githubUserId')) return members.filter(member=>member.userId===params[1]);
       if (sql.includes('FROM session_members WHERE')) {
         let limit = members.length;
@@ -201,6 +204,8 @@ describe("GitHub repository invitation trust boundaries", () => {
     await f.service.provision(SESSION, OWNER);
     expect(f.repository.ownerUserId).toBe('platform-admin');
     expect(f.writes.find(write => write.path === '/user/repos')?.body).toMatchObject({ name: 'vintern-project-course-session-11111111', private: false });
+    expect(f.writes.filter(write => write.path === '/user/repos')).toHaveLength(1);
+    expect(f.repository).toMatchObject({ status: 'ready', creationState: 'confirmed', creationRetryCount: 1 });
   });
   it('allows the session lead to invite using a separately authorized Admin repository owner', async () => {
     const f = fixture({ centralOwner: 'platform-admin', repository: { ownerUserId: 'platform-admin' } });

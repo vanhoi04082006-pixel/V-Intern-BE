@@ -295,7 +295,7 @@ describe('P0 security hotfix', () => {
     expect(unknown.body.code).toBe('ROLE_NOT_FOUND');
   });
 
-  it('P0-4: foreign instructor cannot review; owner and admin can; self-review still blocked', async () => {
+  it('P0-4: scope and self-review remain protected; owner and Admin must also satisfy the AI gate', async () => {
     const rubric = { functional: 80, quality: 80, testing: 80, errors: 80, security: 80, dod: 80 };
     const foreign = await request(apiBase()).post(`/api/v1/submissions/${submissionId}/review`).set('Authorization', `Bearer ${instructorB}`).send({
       rubric, feedback: 'Trying to review a foreign submission.', taskVersion,
@@ -311,13 +311,21 @@ describe('P0 security hotfix', () => {
     const owner = await request(apiBase()).post(`/api/v1/submissions/${submissionId}/review`).set('Authorization', `Bearer ${instructorA}`).send({
       rubric, feedback: 'Thorough review by the managing mentor.', taskVersion,
     });
-    expect(owner.status).toBe(201);
-    expect(owner.body.status).toBe('approved');
+    expect(owner.status).toBe(409);
+    expect(owner.body.code).toBe('AI_REVIEW_REQUIRED');
 
     const byAdmin = await request(apiBase()).post(`/api/v1/submissions/${submissionId}/review`).set('Authorization', `Bearer ${admin}`).send({
       rubric, feedback: 'Admin re-review of an already reviewed item.', taskVersion,
     });
-    expect(byAdmin.status).toBe(201);
+    expect(byAdmin.status).toBe(409);
+    expect(byAdmin.body.code).toBe('AI_REVIEW_REQUIRED');
+    const override = await request(apiBase()).post(`/api/v1/submissions/${submissionId}/review`).set('Authorization', `Bearer ${admin}`).send({
+      rubric, feedback: 'Không được bỏ qua kết quả AI bằng lý do.', taskVersion,
+      overrideReason: 'Đường duyệt thủ công này đã bị loại bỏ khỏi hợp đồng API.',
+    });
+    expect(override.status).toBe(400);
+    const [unchanged] = await dataSource.query('SELECT status,score,reviewerId FROM task_submissions WHERE id=@0', [submissionId]);
+    expect(unchanged).toEqual({ status: 'submitted', score: null, reviewerId: null });
   });
 
   it('P0-5: non-admin cannot create-for or reassign mentorId; admin can', async () => {

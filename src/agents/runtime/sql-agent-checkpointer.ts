@@ -1,5 +1,6 @@
 import { BaseCheckpointSaver, compareWritesSortKeys, writesSortKey, WRITES_IDX_MAP, type Checkpoint, type CheckpointListOptions, type CheckpointMetadata, type CheckpointTuple, type ChannelVersions, type PendingWrite } from '@langchain/langgraph-checkpoint';
 import type { RunnableConfig } from '@langchain/core/runnables';
+import { QueryFailedError } from 'typeorm';
 import { AgentRuntimeError } from '../contracts/agent-errors';
 import { AgentStateStore, stateHash, type AgentLease } from './agent-state.store';
 
@@ -34,10 +35,15 @@ export class SqlAgentCheckpointer extends BaseCheckpointSaver {
     const {namespace,id}=this.scope(config);
     const saved=await this.state.db.transaction(async em=>{
       await this.state.assertLease(this.lease,em);
-      const [row]:CheckpointRow[]=await em.query(`SELECT TOP (1) * FROM agent_checkpoints WHERE runId=@0 AND namespace=@1
-        ${id?'AND checkpointId=@2':''} ORDER BY checkpointId DESC`,id?[this.lease.runId,namespace,id]:[this.lease.runId,namespace]);
+      const [row]:Array<CheckpointRow&{writesJson:string|null}>=await em.query(`SELECT TOP (1) c.checkpointId,c.parentId,c.checkpointJson,c.metadataJson,c.payloadHash,
+        COALESCE((SELECT w.taskId,w.taskPath,w.writeIndex,w.channel,w.valueJson,w.valueHash FROM agent_checkpoint_writes w
+         WHERE w.runId=c.runId AND w.namespace=c.namespace AND w.checkpointId=c.checkpointId FOR JSON PATH),N'[]') writesJson
+        FROM agent_checkpoints c WHERE c.runId=@0 AND c.namespace=@1
+        ${id?'AND c.checkpointId=@2':''} ORDER BY c.checkpointId DESC`,id?[this.lease.runId,namespace,id]:[this.lease.runId,namespace]);
       if(!row)return undefined;
-      const writes:WriteRow[]=await em.query('SELECT * FROM agent_checkpoint_writes WHERE runId=@0 AND namespace=@1 AND checkpointId=@2',[this.lease.runId,namespace,row.checkpointId]);
+      let decoded:unknown;try{decoded=JSON.parse(row.writesJson??'[]');}catch{invalid('AGENT_STATE_INTEGRITY');}
+      if(!Array.isArray(decoded))invalid('AGENT_STATE_INTEGRITY');
+      const writes=decoded as WriteRow[];
       return {row,writes};
     });
     if(!saved)return undefined;
@@ -71,12 +77,20 @@ export class SqlAgentCheckpointer extends BaseCheckpointSaver {
     const {namespace,id:parentId}=this.scope(config);
     if(typeof checkpoint.id!=='string'||!checkpoint.id.length||checkpoint.id.length>64||checkpoint.id===parentId)invalid('AGENT_CHECKPOINT_SCOPE');
     const checkpointJson=await this.encode(checkpoint,512000),metadataJson=await this.encode(metadata,65536),hash=stateHash(checkpointJson+'\n'+metadataJson);
-    await this.state.db.transaction(async em=>{
+    try{await this.state.db.transaction(async em=>{
       await this.state.assertLease(this.lease,em);
-      const [old]:Array<{payloadHash:string;parentId:string|null}>=await em.query('SELECT payloadHash,parentId FROM agent_checkpoints WITH(UPDLOCK,HOLDLOCK) WHERE runId=@0 AND namespace=@1 AND checkpointId=@2',[this.lease.runId,namespace,checkpoint.id]);
-      if(old){if(old.payloadHash!==hash||(old.parentId??undefined)!==parentId)invalid('AGENT_CHECKPOINT_CONFLICT');return;}
-      await em.query('INSERT INTO agent_checkpoints(runId,namespace,checkpointId,parentId,checkpointJson,metadataJson,payloadHash) VALUES(@0,@1,@2,@3,@4,@5,@6)',[this.lease.runId,namespace,checkpoint.id,parentId??null,checkpointJson,metadataJson,hash]);
-    });
+      await em.query(`IF EXISTS(SELECT 1 FROM agent_checkpoints WITH(UPDLOCK,HOLDLOCK) WHERE runId=@0 AND namespace=@1 AND checkpointId=@2
+        AND(payloadHash COLLATE Latin1_General_100_BIN2<>@6 COLLATE Latin1_General_100_BIN2
+        OR parentId COLLATE Latin1_General_100_BIN2<>@3 COLLATE Latin1_General_100_BIN2
+        OR DATALENGTH(parentId)<>DATALENGTH(@3)
+        OR(parentId IS NULL AND @3 IS NOT NULL) OR(parentId IS NOT NULL AND @3 IS NULL)))
+        THROW 51002,'AGENT_CHECKPOINT_CONFLICT',1;
+        IF NOT EXISTS(SELECT 1 FROM agent_checkpoints WITH(UPDLOCK,HOLDLOCK) WHERE runId=@0 AND namespace=@1 AND checkpointId=@2)
+        INSERT INTO agent_checkpoints(runId,namespace,checkpointId,parentId,checkpointJson,metadataJson,payloadHash) VALUES(@0,@1,@2,@3,@4,@5,@6);`,[this.lease.runId,namespace,checkpoint.id,parentId??null,checkpointJson,metadataJson,hash]);
+    });}catch(error){
+      if(error instanceof QueryFailedError&&(error.driverError as {number?:number}|undefined)?.number===51002)invalid('AGENT_CHECKPOINT_CONFLICT');
+      throw error;
+    }
     return this.config(namespace,checkpoint.id);
   }
   async putWrites(config:RunnableConfig,writes:PendingWrite[],taskId:string,taskPath=''):Promise<void> {

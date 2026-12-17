@@ -1,0 +1,9 @@
+import { ConfigService } from '@nestjs/config';
+jest.mock('../transport/ollama-http',()=>({createOllamaHttp:()=> (url:string,init:RequestInit)=>fetch(url,init)}));
+import { OllamaAvailability } from './ollama-availability';
+it('does not contact Ollama in mock or cloud mode',async()=>{const fetcher=jest.spyOn(global,'fetch');try{expect(await new OllamaAvailability(new ConfigService({AI_PROVIDER:'mock'})).available()).toBe(true);expect(fetcher).not.toHaveBeenCalled();}finally{fetcher.mockRestore();}});
+it('does not block an available workload on a missing model for another feature',async()=>{
+ const fetcher=jest.spyOn(global,'fetch').mockResolvedValue(new Response(JSON.stringify({models:[{name:'fixture:latest'}]}),{headers:{'content-type':'application/json'}}));
+ try{const availability=new OllamaAvailability(new ConfigService({AI_PROVIDER:'ollama',OLLAMA_MODEL:'fixture',OLLAMA_MODEL_MAP_JSON:'{"interview-only":"not-installed"}'}));expect(await availability.available(false,['cv-analysis'])).toBe(true);expect(await availability.available()).toBe(false);}finally{fetcher.mockRestore();}
+});
+it('caches offline discovery and rejects missing mapped models',async()=>{const fetcher=jest.spyOn(global,'fetch').mockRejectedValue(new Error('synthetic offline'));try{const service=new OllamaAvailability(new ConfigService({AI_PROVIDER:'ollama',OLLAMA_MODEL:'fixture'}));expect(await service.available()).toBe(false);expect(await service.available()).toBe(false);expect(fetcher).toHaveBeenCalledTimes(1);fetcher.mockResolvedValue(new Response(JSON.stringify({models:[{name:'fixture:latest'}]}),{headers:{'content-type':'application/json'}}));expect(await new OllamaAvailability(new ConfigService({AI_PROVIDER:'ollama',OLLAMA_MODEL:'fixture',OLLAMA_MODEL_MAP_JSON:'{"interviewer":"missing:latest"}'})).available()).toBe(false);}finally{fetcher.mockRestore();}});

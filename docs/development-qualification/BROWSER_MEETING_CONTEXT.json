@@ -1,0 +1,22 @@
+{
+  "scope": "Current user priority: browser voice meeting and existing three-role functionality; previous infrastructure prompt paused",
+  "implementationStatus": "PARTIAL IMPLEMENTATION",
+  "defaultTransport": "Browser SpeechSynthesis and consent-gated SpeechRecognition; V-Intern draft/answer/scoring remains text",
+  "deterministicAdapterEvaluation": {
+    "status": "VERIFIED",
+    "passed": 14,
+    "fixtureOnly": true,
+    "evidence": ".runtime/interview-meeting-20261208/browser-speech-light-v55-1797324088706.json"
+  },
+  "uiIntegration": {
+    "status": "SAFE_STOP",
+    "reason": "LOW_AVAILABLE_RAM_FOR_BROWSER_UI_TEST",
+    "testsDispatchedInLastAttempt": false,
+    "evidence": ".runtime/interview-meeting-20261208/browser-ui-wait-v58-1797324767739.json"
+  },
+  "pending": ["React integration", "Current frontend typecheck and lint", "Actual browser voice/media/layout acceptance", "Student/candidate, Instructor and Admin functional verification"],
+  "protectedApplications": ["OpenCode", "MEmu", "Headroom"],
+  "previousPreview": "Owned FE/BE processes stopped; idle preview SQL paused after verifying no other user sessions",
+  "productionAcceptance": "NOT VERIFIED",
+  "semanticSpeechQuality": "NOT VERIFIED"
+}

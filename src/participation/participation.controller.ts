@@ -6,6 +6,7 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
@@ -81,7 +82,9 @@ export class ParticipationController {
     @CurrentUser("userId") actorId: string,
   ) {
     await participationAccess(this.db, this.permissions, id, actorId);
-    return this.worker.tick(id);
+    const result=await this.worker.tick(id);
+    if('paused' in result&&result.paused)throw new ServiceUnavailableException({code:'PARTICIPATION_SCAN_PAUSED',message:'Quản trị viên đang tạm dừng đối chiếu điểm danh. Số liệu chưa được cập nhật; hãy thử lại sau.'});
+    return result;
   }
 
   @Post("sessions/:id/participation/incidents/:incidentId/replacement-advice")

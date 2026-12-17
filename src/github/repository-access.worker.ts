@@ -6,6 +6,7 @@ import {
   OnModuleInit,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import { DomainWorkers } from '../operations/domain-workers.service';
 import { DataSource } from "typeorm";
 import { GithubApiError, GithubClient } from "./github-client";
 import {
@@ -35,6 +36,7 @@ interface Repo {
 export class RepositoryAccessWorker implements OnModuleInit, OnModuleDestroy {
   private timer?: ReturnType<typeof setInterval>;
   private running = false;
+  private stopping = false;
   private readonly logger = new Logger(RepositoryAccessWorker.name);
   constructor(
     private readonly db: DataSource,
@@ -43,7 +45,10 @@ export class RepositoryAccessWorker implements OnModuleInit, OnModuleDestroy {
     private readonly invitations: GithubInvitationsService,
     private readonly account: GithubRepositoryAccountService,
     private readonly config: ConfigService,
-  ) {}
+    private readonly workers:DomainWorkers=queue.workers,
+  ) {
+    this.workers.register('repository_access',this.config.get('NODE_ENV')!=='test'&&this.config.get('REPOSITORY_ACCESS_WORKER_ENABLED','true')==='true',1);
+  }
   onModuleInit() {
     if (
       this.config.get("NODE_ENV") === "test" ||
@@ -53,18 +58,25 @@ export class RepositoryAccessWorker implements OnModuleInit, OnModuleDestroy {
     this.timer = setInterval(() => void this.tick(), 60000);
     this.timer.unref();
   }
-  onModuleDestroy() {
+  async onModuleDestroy() {
+    this.stopping=true;this.workers.observe('repository_access',this.running?1:0,true);
     if (this.timer) clearInterval(this.timer);
+    const deadline=Date.now()+25000;
+    while(this.running&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
   }
   async tick(sessionId: string | null = null) {
-    if (this.running) return { processed: 0, busy: true };
+    if (this.running || this.stopping) return { processed: 0, busy: true };
     this.running = true;
+    this.workers.observe('repository_access',1,false,true);
     let processed = 0;
     try {
+      if(!await this.workers.canPoll('repository_access'))return {processed:0,paused:true};
       for (let i = 0; i < 3; i++) {
+        if(this.stopping)break;
         const job = await this.queue.claim(sessionId);
         if (!job) break;
-        await this.process(job);
+        const heartbeat=setInterval(()=>{void this.queue.renew(job).catch(()=>this.logger.warn('REPOSITORY_ACCESS_HEARTBEAT_FAILED'));},15000);heartbeat.unref();
+        try{await this.process(job);}finally{clearInterval(heartbeat);}
         processed++;
       }
       return { processed, batchLimit: 3 };
@@ -75,6 +87,7 @@ export class RepositoryAccessWorker implements OnModuleInit, OnModuleDestroy {
       return { processed, failed: true };
     } finally {
       this.running = false;
+      this.workers.observe('repository_access',0,this.stopping);
     }
   }
   private async needed(repoId: string | number, githubUserId: string) {

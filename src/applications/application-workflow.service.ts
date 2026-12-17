@@ -18,6 +18,11 @@ import { ApplicationsService, CandidateApplication } from "./applications.servic
 import { IntakeAgents } from "./intake-agents.service";
 import { InterviewBookingsService } from "./interview-bookings.service";
 import { CvScreeningService } from "./cv-screening.service";
+import { OllamaAvailability } from '../ai/providers/ollama-availability';
+import { recordCvProcessing } from './cv-processing-journal';
+import { retryCvProcessing } from './cv-processing-commands';
+import { DomainWorkers } from '../operations/domain-workers.service';
+import { CV_PRIORITY_ORDER } from './cv-priority.policy';
 
 const maxWorkerAttempts = 3;
 const technicalFailureMessage =
@@ -54,8 +59,10 @@ export class ApplicationWorkflow
   implements OnApplicationBootstrap, OnModuleDestroy
 {
   private timer?: ReturnType<typeof setInterval>;
-  private running = false;
+  private running = 0;
   private readonly logger = new Logger(ApplicationWorkflow.name);
+  private availability?: OllamaAvailability;
+  private stopping = false;
   constructor(
     private readonly db: DataSource,
     private readonly config: ConfigService,
@@ -63,7 +70,10 @@ export class ApplicationWorkflow
     private readonly agents: IntakeAgents,
     private readonly bookings: InterviewBookingsService,
     private readonly screening?: CvScreeningService,
-  ) {}
+    private readonly workers: DomainWorkers = new DomainWorkers(db, config),
+  ) {
+    this.workers.register('cv', this.config.get('NODE_ENV')!=='test' && this.config.get('APPLICATION_WORKER_ENABLED', 'false') === 'true', this.parallelism());
+  }
   onApplicationBootstrap() {
     if (
       this.config.get("APPLICATION_WORKER_ENABLED", "false") !== "true" ||
@@ -75,45 +85,69 @@ export class ApplicationWorkflow
     );
     this.timer = setInterval(
       () =>
-        void this.tick().catch((error) =>
+        void Promise.resolve().then(()=>Promise.all(Array.from({length:this.parallelism()},()=>this.tick()))).catch((error) =>
           this.logger.error(
-            "APPLICATION_WORKER_FAILED " + (error?.stack || error?.message || String(error)),
+            "APPLICATION_WORKER_FAILED " + (isTransientSqlError(error) ? 'APPLICATION_SQL_TRANSIENT' : aiErrorCode(error)),
           ),
         ),
       Number.isFinite(intervalMs) && intervalMs >= 500 ? intervalMs : 10000,
     );
     this.timer.unref();
   }
-  onModuleDestroy() {
+  async onModuleDestroy() {
+    this.stopping = true;
+    this.workers.observe('cv', this.running, true);
     if (this.timer) clearInterval(this.timer);
+    // Keep leases alive during bounded graceful drain; SQL fencing handles crash recovery.
+    const deadline=Date.now()+25000;
+    while(this.running>0 && Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
   }
+  private parallelism(){const value=Number(this.config.get('APPLICATION_WORKER_CONCURRENCY',1));if(!Number.isSafeInteger(value)||value<1||value>8)throw Error('Invalid APPLICATION_WORKER_CONCURRENCY');return value;}
   async retry(actor: string, roundId: string, id: string) {
     await this.apps.staffApplication(actor, roundId, id);
-    const changed = await this.db.query(
-      "UPDATE cv_applications SET status='queued',lastCode=NULL,workerAttempts=0,leaseToken=NULL,leaseUntil=NULL,updatedAt=SYSUTCDATETIME() OUTPUT inserted.id WHERE id=@0 AND status IN('failed','waitlisted')",
-      [id],
-    );
-    return { queued: changed.length > 0 };
+    return this.db.transaction(async em=>{
+      const queued=await retryCvProcessing(em,id);
+      if(queued){
+        await recordCvProcessing(em,id,'staff_retry','queued',actor);
+        await em.query("INSERT INTO audit_logs(actorId,action,targetType,targetId,detail) VALUES(@0,'cv.processing.retry','cv_application',@1,N'{\"source\":\"recruitment-workflow\"}')",[actor,id]);
+      }
+      return {queued};
+    });
   }
   async tick() {
-    if (this.running) return 0;
-    this.running = true;
+    if (this.stopping || this.running>=this.parallelism()) return 0;
+    this.running++;
+    this.workers.observe('cv', this.running, false, true);
     const lease = randomUUID();
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     try {
-      const [app]: ClaimedApplication[] = await this.db.query(
+      if (!await this.workers.canPoll('cv')) return 0;
+      this.availability ??= new OllamaAvailability(this.config);
+      if(!await this.availability.available(false,['cv-analyst','cv-analysis','role-matcher','cv-role-match','interview-coordinator','interview-coordination'])){
+        await this.db.transaction(async em=>{
+          const changed=await em.query("UPDATE TOP(100) cv_applications SET lastCode='WAITING_FOR_AI' OUTPUT inserted.id WHERE status='queued' AND verifiedAt IS NOT NULL AND (lastCode IS NULL OR lastCode<>'WAITING_FOR_AI')");
+          for(const row of changed)await recordCvProcessing(em,row.id,'ai_unavailable','waiting_for_ai');
+        });
+        return 0;
+      }
+      const app = await this.db.transaction(async em=>{
+       if (!await this.workers.beforeClaim(em, 'cv')) return undefined;
+       const [claimed]: ClaimedApplication[] = await em.query(
         `;WITH due AS(
           SELECT TOP(1) * FROM cv_applications WITH(UPDLOCK,ROWLOCK)
           WHERE verifiedAt IS NOT NULL
           AND (status='queued' OR status='analyzing' AND (leaseUntil IS NULL OR leaseUntil<=SYSUTCDATETIME()))
-          ORDER BY createdAt,id
+          ORDER BY ${CV_PRIORITY_ORDER}
         )
-        UPDATE due SET status='analyzing',leaseToken=@0,leaseUntil=DATEADD(second,90,SYSUTCDATETIME()),
+        UPDATE due SET status='analyzing',lastCode=NULL,leaseToken=@0,leaseUntil=DATEADD(second,90,SYSUTCDATETIME()),
           workerAttempts=CASE WHEN workerAttempts<@1 THEN workerAttempts+1 ELSE workerAttempts END,
           processingAttempt=processingAttempt+1,updatedAt=SYSUTCDATETIME()
         OUTPUT inserted.*,deleted.workerAttempts AS priorWorkerAttempts,deleted.leaseToken AS priorLeaseToken`,
         [lease, maxWorkerAttempts],
       );
+       if(claimed)await recordCvProcessing(em,claimed.id,claimed.priorLeaseToken?'lease_recovered':'claimed','starting');
+       return claimed;
+      });
       if (!app) return 0;
       heartbeat = setInterval(() => {
         void this.db
@@ -136,6 +170,11 @@ export class ApplicationWorkflow
         if (!round) return await this.finish(app.id, lease, "failed", technicalFailureMessage, "ROUND_CLOSED");
         const policy = await this.screening?.latest(app.roundId);
         if (policy) {
+          if(!await this.availability.available(true,['cv-quality-screening'])){
+            await this.updateAndRecord("UPDATE cv_applications SET status='queued',lastCode='WAITING_FOR_AI',workerAttempts=@2,leaseToken=NULL,leaseUntil=NULL,updatedAt=SYSUTCDATETIME() OUTPUT inserted.id WHERE id=@0 AND leaseToken=@1 AND status='analyzing' AND leaseUntil>SYSUTCDATETIME()",[app.id,lease,app.priorWorkerAttempts],'ai_unavailable','waiting_for_ai');
+            return 1;
+          }
+          if(!await this.stage(app.id,lease,'cv_quality_screening'))return 0;
           const result = await this.screening!.screen(round.ownerId, lease, app, policy);
           if (result === 'cv_rejected' || result === 'stale') return 1;
           if (result === 'needs_information') {
@@ -151,6 +190,7 @@ export class ApplicationWorkflow
             "Chưa có nghề đang tuyển đủ điều kiện. Hồ sơ được giữ trong danh sách chờ.",
           );
         const segments = JSON.parse(app.segmentsJson ?? "[]");
+        if(!await this.stage(app.id,lease,'cv_analysis'))return 0;
         const savedFacts = readCheckpoint(app.factsJson, (value) => validateCvFacts(value, segments));
         const facts = savedFacts ?? await this.agents.analyze(
           round.ownerId, app.id, app.revision, segments, app.processingAttempt,
@@ -182,6 +222,7 @@ export class ApplicationWorkflow
         const savedMatch = savedFacts && app.matchContextHash === matchHash
           ? readCheckpoint(app.matchJson, (value) => validateRoleMatch(value, catalog.map((role) => role.code), facts.facts.length))
           : null;
+        if(!await this.stage(app.id,lease,'role_matching'))return 0;
         const match = savedMatch ?? await this.agents.match(
           round.ownerId, app.id, app.revision, facts, catalog, app.processingAttempt,
         );
@@ -214,6 +255,7 @@ export class ApplicationWorkflow
             "waitlisted",
             "Nghề phù hợp đã được xác định; chưa còn chỗ đủ thời gian chuẩn bị.",
           );
+        if(!await this.stage(app.id,lease,'interview_coordination'))return 0;
         const choice = await this.agents
           .coordinate(
             round.ownerId,
@@ -226,8 +268,7 @@ export class ApplicationWorkflow
           .catch((error) => {
             // Agent điều phối lỗi không được làm mất lịch: chính sách lịch là khung sớm nhất.
             this.logger.warn(
-              "INTERVIEW_COORDINATOR_FALLBACK " +
-                (error?.message ? String(error.message) : String(error)),
+              "INTERVIEW_COORDINATOR_FALLBACK " + aiErrorCode(error),
             );
             return { slotId: null, reason: "coordinator-unavailable" };
           });
@@ -242,6 +283,7 @@ export class ApplicationWorkflow
           ...slots.filter((slot) => slot.id !== earliest.id),
         ];
         let bookedSlot: typeof earliest | null = null;
+        if(!await this.stage(app.id,lease,'booking'))return 0;
         for (const candidate of candidates) {
           const reserved = await this.bookings.reserve(
             round.ownerId,
@@ -283,9 +325,10 @@ export class ApplicationWorkflow
           aiCode === "AI_EVALUATION_FAILED" || aiCode === "AI_INVALID_RESPONSE" || aiCode === "AI_PROVIDER_TIMEOUT";
         if (retryable && app.workerAttempts < maxWorkerAttempts) {
           const backoffSeconds = 30 * 2 ** (app.workerAttempts - 1) + randomInt(0, 11);
-          await this.db.query(
-            "UPDATE cv_applications SET leaseToken=NULL,leaseUntil=DATEADD(second,CAST(@2 AS int),SYSUTCDATETIME()),lastCode=@3,updatedAt=SYSUTCDATETIME() WHERE id=@0 AND leaseToken=@1 AND status='analyzing' AND leaseUntil>SYSUTCDATETIME()",
+          await this.updateAndRecord(
+            "UPDATE cv_applications SET leaseToken=NULL,leaseUntil=DATEADD(second,CAST(@2 AS int),SYSUTCDATETIME()),lastCode=@3,updatedAt=SYSUTCDATETIME() OUTPUT inserted.id WHERE id=@0 AND leaseToken=@1 AND status='analyzing' AND leaseUntil>SYSUTCDATETIME()",
             [app.id, lease, backoffSeconds, code],
+            'retry_scheduled','retry_wait',
           );
           return 1;
         }
@@ -293,8 +336,19 @@ export class ApplicationWorkflow
       }
     } finally {
       if (heartbeat) clearInterval(heartbeat);
-      this.running = false;
+      this.running--;
+      this.workers.observe('cv', this.running, this.stopping);
     }
+  }
+  private async updateAndRecord(sql:string,params:unknown[],kind:string,stage:string){
+    return this.db.transaction(async em=>{
+      const changed=await em.query(sql,params);
+      for(const row of changed)await recordCvProcessing(em,row.id,kind,stage);
+      return changed.length>0;
+    });
+  }
+  private stage(id:string,lease:string,stage:string){
+    return this.updateAndRecord("UPDATE cv_applications SET processingStage=@2 OUTPUT inserted.id WHERE id=@0 AND leaseToken=@1 AND status='analyzing' AND leaseUntil>SYSUTCDATETIME()",[id,lease,stage],'stage_started',stage);
   }
   private async closeInterruptedAiRuns(applicationId: string, lease: string) {
     // The worker that reclaimed the lease can close only the prior calls for this CV.

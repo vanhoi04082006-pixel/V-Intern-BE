@@ -28,7 +28,7 @@ export class GradingRunnerService {
     templateCode: string;
     taskId: string;
     taskSpecHash: string;
-  }): Promise<RunnerResult> {
+  }, signal?: AbortSignal): Promise<RunnerResult> {
     const unavailable: RunnerResult = {
       status: "not_configured",
       passed: 0,
@@ -38,6 +38,7 @@ export class GradingRunnerService {
       suiteId: null,
       suiteDigest: null,
     };
+    if(signal?.aborted)return {...unavailable,status:'failed',summary:'Lượt kiểm thử đã hủy trước khi gửi yêu cầu thực thi.'};
     const url = this.config.get<string>("GRADING_RUNNER_URL"),
       token = this.config.get<string>("GRADING_RUNNER_TOKEN"),
       signingKey = this.config.get<string>("GRADING_RUNNER_SIGNING_KEY");
@@ -82,7 +83,7 @@ export class GradingRunnerService {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ ...requestData, requestHash }),
-        signal: AbortSignal.timeout(120000),
+        signal: signal ? AbortSignal.any([signal,AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000),
       });
       if (!response.ok) {
         await response.body?.cancel();

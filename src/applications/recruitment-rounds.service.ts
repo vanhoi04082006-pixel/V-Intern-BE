@@ -10,6 +10,7 @@ import { PermissionsService } from "../rbac/permissions.service";
 import { CreateRoundDto, CreateSlotDto } from "./application.dto";
 import { validateSlot } from "./application-policy";
 import { questionPhase } from "../recruitment/question-selection";
+import { recordCvProcessing } from './cv-processing-journal';
 interface Round {
   id: string;
   ownerId: string;
@@ -141,10 +142,13 @@ export class RecruitmentRoundsService {
         dto.credentialsLeadMinutes,
       ],
     );
-    await this.db.query(
-      "UPDATE cv_applications SET status='queued',workerAttempts=0,leaseToken=NULL,leaseUntil=NULL,lastCode=NULL,updatedAt=SYSUTCDATETIME() WHERE roundId=@0 AND status='waitlisted'",
-      [roundId],
-    );
+    await this.db.transaction(async em=>{
+      const changed=await em.query(
+        "UPDATE cv_applications SET status='queued',workerAttempts=0,leaseToken=NULL,leaseUntil=NULL,lastCode=NULL,processingStartedAt=NULL,processingCompletedAt=NULL,updatedAt=SYSUTCDATETIME() OUTPUT inserted.id WHERE roundId=@0 AND status='waitlisted'",
+        [roundId],
+      );
+      for(const row of changed)await recordCvProcessing(em,row.id,'slot_added','queued',actor);
+    });
     return this.detail(actor, roundId);
   }
   async status(actor: string, id: string, status: string) {

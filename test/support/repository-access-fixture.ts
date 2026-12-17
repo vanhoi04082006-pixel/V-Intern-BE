@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { DataSource } from "typeorm";
-export async function accessFixture(db: DataSource) {
-  const teacher = randomUUID(),
+export async function accessFixture(db: DataSource,existing?:{teacher:string;sessionId:string}) {
+  const teacher = existing?.teacher??randomUUID(),
     target = randomUUID(),
     candidate = randomUUID(),
-    sessionId = randomUUID(),
+    sessionId = existing?.sessionId??randomUUID(),
     projectId = randomUUID(),
     taskId = randomUUID(),
     oldAssignment = randomUUID(),
@@ -14,12 +14,12 @@ export async function accessFixture(db: DataSource) {
     command = randomUUID(),
     replacementId = randomUUID(),
     jobId = randomUUID();
-  for (const id of [teacher, target, candidate])
+  for (const id of [...(existing?[]:[teacher]), target, candidate])
     await db.query(
       "INSERT INTO users(id,email,username,displayName,passwordHash,status) VALUES(@0,@1,@0,'Access fixture','not-a-login','active')",
       [id, id + "@access.test"],
     );
-  await db.query(
+  if(!existing)await db.query(
     "INSERT INTO internship_sessions(id,code,name,status,leadInstructorId,startDate,endDate) VALUES(@0,@0,'Access fixture','active',@1,SYSUTCDATETIME(),DATEADD(day,7,SYSUTCDATETIME()))",
     [sessionId, teacher],
   );

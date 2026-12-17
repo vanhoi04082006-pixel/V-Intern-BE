@@ -18,6 +18,7 @@ import { BusinessAgentEngine } from '../agents/runtime/business-agent-engine';
 import { ShopAiKeyRouter } from './shopaikey-router';
 import { AiExecutionService } from './execution/ai-execution.service';
 import { ExecutionStrategyPolicy } from './execution/execution-strategy';
+import { OllamaProvider } from './providers/ollama.provider';
 
 /**
  * AI CORE facade (Phase 4, spec 21/33/39) — the ONLY entry point domain
@@ -61,7 +62,7 @@ export class AiService {
   }
 
   routingPolicy(route: string, actor: string | null): string | undefined {
-    return this.provider instanceof ShopAiKeyRouter ? this.provider.policy(route, actor) : undefined;
+    return this.provider instanceof ShopAiKeyRouter ? this.provider.policy(route, actor) : this.provider instanceof OllamaProvider ? this.provider.policyFingerprint : undefined;
   }
 
   /**
@@ -97,6 +98,7 @@ export class AiService {
     const routed = this.provider instanceof ShopAiKeyRouter;
     const provider = this.provider instanceof ShopAiKeyRouter
       ? this.provider.resolve(route, actor, params.request, maxRetries > 0)
+      : this.provider instanceof OllamaProvider ? this.provider.forRequest(params.request.task,params.execution)
       : configured && this.provider instanceof GeminiProvider ? this.provider.withRuntimeOptions(configured.policy) : this.provider;
 
     const startedAt = new Date();
@@ -119,14 +121,15 @@ export class AiService {
     if(params.execution&&params.execution.mode!=='off')await this.dataSource.query('UPDATE ai_runs SET executionId=@1 WHERE id=@0',[run.id,params.execution.executionId]);
 
     const observed: { usage?: AiTokenUsage } = {};
-    const request = { ...params.request, observeUsage: (usage: AiTokenUsage) => { observed.usage = usage; params.request.observeUsage?.(usage); },
+    const request = { ...params.request, beforeDispatch:params.beforeDispatch, invocationRunId:run.id, observeUsage: (usage: AiTokenUsage) => { observed.usage = usage; params.request.observeUsage?.(usage); },
       ...(params.execution && this.executions ? { execution: { mode: params.execution.mode, root: params.execution,
         attempt: <R>(descriptor: import('./execution/execution-contracts').AttemptDescriptor, request: import('./ai-provider.interface').AiStructuredRequest<R>, operation: import('./execution/execution-contracts').AttemptOperation<R>) => this.executions!.attempt(params.execution!, descriptor, request, operation) } } : {}) };
     try {
+      await params.onRunPersisted?.(run.id);
       const result = await withBoundedRetries(
-        attempt => !routed && request.execution
+        async attempt => { await params.beforeDispatch?.(); params.signal?.throwIfAborted(); return !routed && request.execution
           ? request.execution.attempt({ provider: provider.name, model: provider.model, phase: attempt ? 'retry' : params.promptVersion.endsWith('-repair1') ? 'repair' : 'initial' }, request, (bounded, signal) => provider.generateStructured(bounded,params.signal?AbortSignal.any([signal,params.signal]):signal))
-          : provider.generateStructured(request, params.signal),
+          : provider.generateStructured(request, params.signal); },
         { signal: params.signal, maxRetries: routed ? 0 : maxRetries },
       );
       params.signal?.throwIfAborted();

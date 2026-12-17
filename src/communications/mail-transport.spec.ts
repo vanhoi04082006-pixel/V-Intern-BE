@@ -12,8 +12,14 @@ describe('SMTP acceptance ambiguity', () => {
   });
   it('retries definite temporary rejection and pre-DATA failure only', () => {
     expect(classifySmtpError({ responseCode: 451, command: 'DATA' }).status).toBe('retry');
-    expect(classifySmtpError({ command: 'CONN' }).status).toBe('retry');
+    expect(classifySmtpError({ code:'ESOCKET', originalCode:'ECONNREFUSED', command: 'CONN' }).status).toBe('retry');
     expect(classifySmtpError({ responseCode: 550 }).status).toBe('dead');
+  });
+  it('does not use generic CONN as proof of pre-DATA failure after actual Nodemailer interruption',()=>{
+    for(const error of [{command:'CONN'},{code:'ECONNECTION',command:'CONN'},{code:'ETIMEDOUT',command:'CONN',timeoutType:'SOCKET_TIMEOUT'},{code:'ESOCKET',originalCode:'ECONNRESET',command:'CONN'},{code:'ECONNECTION'}])expect(classifySmtpError(error)).toEqual({status:'uncertain',code:'SMTP_ACCEPTANCE_UNKNOWN'});
+  });
+  it('retries only explicit pre-send DNS/refusal/authentication and setup timeout evidence',()=>{
+    for(const error of [{code:'EDNS',command:'CONN'},{code:'EAUTH'},{code:'ECONNREFUSED'},{code:'ETIMEDOUT',command:'CONN',timeoutType:'CONNECT_TIMEOUT'},{code:'ETIMEDOUT',command:'CONN',timeoutType:'GREETING_TIMEOUT'}])expect(classifySmtpError(error).status).toBe('retry');
   });
 });
 

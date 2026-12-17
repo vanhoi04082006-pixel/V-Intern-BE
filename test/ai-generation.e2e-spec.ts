@@ -392,13 +392,19 @@ describe('AI sprint/task generation', () => {
     const activated = await request(apiBase()).patch(`/api/v1/sessions/${sessionId}`).set('Authorization', `Bearer ${instructorA}`).send({ status: 'active' });
     expect(activated.status).toBe(200);
     expect(activated.body.status).toBe('active');
-    let autoPlans: Array<{ status: string; errorJson: string | null }> = [];
+    let autoPlans: Array<{ id:string;status: string; errorJson: string | null;generationPhase:string;generationAttempts:number;generationAiRunId:string|null }> = [];
     for (let attempt = 0; attempt < 100; attempt++) {
-      autoPlans = await dataSource.query('SELECT status, errorJson FROM ai_generation_batches WHERE sessionId=@0 ORDER BY createdAt DESC', [sessionId]);
+      autoPlans = await dataSource.query('SELECT id,status,errorJson,generationPhase,generationAttempts,generationAiRunId FROM ai_generation_batches WHERE sessionId=@0 ORDER BY createdAt DESC', [sessionId]);
       if (autoPlans.length > 0 && autoPlans[0].status !== 'generating') break;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     expect(autoPlans[0]?.status).toBe('ready');
+    expect(autoPlans[0]).toMatchObject({generationPhase:'ready',generationAttempts:1,generationAiRunId:expect.any(String)});
+    const [attempt]=await dataSource.query('SELECT status,aiRunId FROM planning_job_attempts WHERE planId=@0',[autoPlans[0].id]);
+    expect(attempt).toEqual({status:'ready',aiRunId:autoPlans[0].generationAiRunId});
+    const [agents]=await dataSource.query("SELECT COUNT(*) n FROM agent_runs WHERE TRY_CONVERT(uniqueidentifier,JSON_VALUE(inputJson,'$.businessJobId'))=@0",[autoPlans[0].id]);expect(agents.n).toBe(1);
+    const links=await dataSource.query('SELECT aiRunId FROM planning_job_ai_runs WHERE planId=@0',[autoPlans[0].id]);expect(links.length).toBeGreaterThanOrEqual(2);
+    expect(links.map((row:{aiRunId:string})=>row.aiRunId)).toContain(autoPlans[0].generationAiRunId);
 
     const drafted = await request(apiBase()).post('/api/v1/ai-generations/sprint-plan/draft').set('Authorization', `Bearer ${instructorA}`).send({
       projectId, sessionId, sprintCount: 1,

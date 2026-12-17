@@ -90,6 +90,8 @@ export class GeminiProvider implements AiProvider {
 
   async generateStructured<T>(request: AiStructuredRequest<T>, parent?: AbortSignal): Promise<AiStructuredResult<T>> {
     parent?.throwIfAborted();
+    await request.beforeDispatch?.();
+    parent?.throwIfAborted();
     const startedAt = Date.now();
 
     // AbortController bounds EVERY attempt (spec 27). The signal is passed

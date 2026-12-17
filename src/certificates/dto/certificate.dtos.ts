@@ -1,5 +1,18 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsString, IsUUID, Length } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, Length } from 'class-validator';
+import { PaginationQueryDto } from '../../common/pagination/pagination-query.dto';
+
+export class ListCertificatesDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  userId?: string;
+
+  @ApiPropertyOptional({ enum: ['issued', 'revoked'] })
+  @IsOptional()
+  @IsIn(['issued', 'revoked'])
+  status?: string;
+}
 
 export class IssueCertificateDto {
   @ApiProperty({ format: 'uuid' })

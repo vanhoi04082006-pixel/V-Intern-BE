@@ -1,3 +1,4 @@
+import { writeCliLine } from './cli-output';
 import 'reflect-metadata';
 import 'dotenv/config';
 import { DataSource } from 'typeorm';
@@ -272,13 +273,13 @@ async function main(): Promise<void> {
 
   let failures = 0;
   const check: Check = (ok, label) => {
-    console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${label}`);
+    writeCliLine(`  ${ok ? 'PASS' : 'FAIL'}  ${label}`);
     if (!ok) failures += 1;
   };
 
   try {
     await ds.initialize();
-    console.log(`[audit-schema] database=${dbName} phase3=${phase3} phase4=${phase4} phase5=${phase5} phase6=${phase6} (read-only)`);
+    writeCliLine(`[audit-schema] database=${dbName} phase3=${phase3} phase4=${phase4} phase5=${phase5} phase6=${phase6} (read-only)`);
 
     // ── Tables ─────────────────────────────────────────────────────────
     const tableRows = (await ds.query(
@@ -462,7 +463,7 @@ async function main(): Promise<void> {
             .join(', ')}`,
     );
 
-    console.log(
+    writeCliLine(
       `[audit-schema] summary: failures=${failures} → ${failures === 0 ? 'PASS' : 'FAIL'}`,
     );
     process.exit(failures === 0 ? 0 : 1);

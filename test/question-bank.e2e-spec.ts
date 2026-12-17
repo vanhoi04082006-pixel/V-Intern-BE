@@ -16,6 +16,8 @@ let db: DataSource, app: INestApplication, admin: string, teacher: string, stude
 let questionId: string, version = 1;
 const content = { roleCode: 'backend', phase: 'technical', difficulty: 'medium', language: 'vi', prompt: 'Bạn bảo vệ một transaction tạo đơn hàng như thế nào?', expectedConcepts: ['transaction', 'rollback'], exampleAnswer: 'PRIVATE-BANK-MARKER: Validate, khóa tồn kho, ghi đơn và rollback khi lỗi.', scoringRubric: 'Chấm theo tính nguyên tử và bằng chứng kiểm thử concurrency.', followUpHints: ['Yêu cầu một ví dụ lỗi giữa transaction.'], tags: ['SQL', 'transaction'], isActive: true };
 beforeAll(async () => {
+  // This API contract test has no runner fixture and must not probe a developer's live grader.
+  for(const key of ['GRADING_RUNNER_URL','GRADING_RUNNER_TOKEN','GRADING_RUNNER_SIGNING_KEY'])process.env[key]='';
   const database = process.env.E2E_DB_NAME ?? '';
   if (!/^VIntern_(?:E2E|Test)_[A-Za-z0-9_]+$/.test(database)) throw Error('Disposable database required.');
   const options = source.options; if (options.type !== 'mssql') throw Error('SQL Server required.');
@@ -94,7 +96,8 @@ describe('private administrator question bank', () => {
       await api(admin).put(url).send({ ...policy, version: policy.version + 1, model: 'https://unknown-host/model' }).expect(400);
       await request(app.getHttpServer()).patch('/api/v1/settings').set('Authorization', `Bearer ${admin}`).send({ key: 'ai.runtime', value: '{}' }).expect(400);
       const status = (await api(admin).get('/api/v1/admin/system/status').expect(200)).body;
-      expect(status.counts.activeQuestions).toBeGreaterThan(0); expect(status.integrations.runner.connectivity).toBe('not_probed');
+      expect(status.counts.activeQuestions).toBeGreaterThan(0); expect(status.integrations.runner.connectivity).toBe('not_configured');
+      expect(status.integrations.runner.gradeVerified).toBe(false);
       expect(JSON.stringify(status)).not.toMatch(/tokenCiphertext|PRIVATE-BANK-MARKER|must-never-store/);
       await api(admin).get('/api/v1/admin/system/repositories?pageSize=1').expect(200);
       await api(admin).get('/api/v1/admin/system/repositories?pageSize=101').expect(400);

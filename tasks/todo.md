@@ -2,6 +2,94 @@
 
 # Theo dõi triển khai — nền tảng Agent và tuyển thực tập
 
+## Ưu tiên mới của người dùng — 15/12/2026
+
+Tạm gác prompt hạ tầng/production qualification. Hoàn thiện chức năng hiện có trước, theo thứ tự dưới đây; bảo toàn mọi thay đổi và bằng chứng cũ. Không chạy build chỉ để mở bản test. Không đóng OpenCode, MEmu hoặc Headroom để lấy RAM.
+
+- [ ] BROWSE-MEET — Meeting theo camera lớn + bản hội thoại; trình duyệt đọc câu hỏi AI, nhận dạng lời nói thành text, lưu bản nháp và xác nhận qua authority cũ. Điểm/chấm vẫn từ text như trước. Đã thêm browser adapter/hook/UI/persistence và14 deterministic cases PASS; React integration/typecheck/browser mới còn phải chạy, không đánh dấu hoàn tất.
+- [ ] ROLE-STUDENT — Kiểm chứng hành trình ứng viên/sinh viên: CV/lịch/meeting/text fallback, task/nộp bài/chờ AI/sửa bài/kết quả/thông báo đỏ và điểm chính thức.
+- [ ] ROLE-INSTRUCTOR — Kiểm chứng quản lý nhiệm vụ/rubric, xem bằng chứng và duyệt code sau gate AI; không đưa lại override đã bỏ; kết quả/thông báo đúng dữ liệu SQL.
+- [ ] ROLE-ADMIN — Kiểm chứng quản trị tài khoản/quyền, CV Monitor, job operations và audit trên dữ liệu thật; không mở quyền để làm demo.
+- [ ] ROLE-REGRESSION — Kiểm thử theo tính năng và vai trò, xử lý lỗi thực tế, rồi mới mở FE/BE development để test. Tách browser speech support/permission/quality thật khỏi deterministic fixtures; không giả nhận AI quality hay full acceptance.
+
+Chi tiết hiện tại: `docs/development-qualification/MEETING_BROWSER_SPEECH.md`. Những mục của prompt cũ bên dưới được giữ lại nhưng không còn là ưu tiên hiện hành.
+
+## Danh sách thực thi hợp nhất — 08/12/2026
+
+Người dùng yêu cầu lập danh sách rồi thực hiện, bao gồm meeting và giám sát phỏng vấn. Các ID cũ vẫn giữ để truy vết; danh sách này quyết định thứ tự. Mỗi mục chỉ đóng khi có implementation và bằng chứng tương ứng. Không chờ reviewer hoặc phần cứng để thực hiện phần độc lập.
+
+1. [x] CUR-01–04 — Gate AI trước duyệt code, bỏ override, thông báo đỏ, kết quả AI/giảng viên dễ đọc và xác nhận điểm trừ. Bằng chứng đã ghi ở mốc bên dưới; không chạy lại chỉ để tăng số PASS.
+2. [x] CUR-05 — Auth fixture giữ ID trong bộ nhớ của suite, không tạo shared file. Original SQL20 PASS, lint/strict compiler PASS và fingerprint toàn bộ trước/sau không đổi; AST xác nhận case/assertion gốc giữ nguyên. Receipt `auth-fixture-1796722303267.receipt.json`; wrapper FAIL48 cũ vẫn giữ.
+3. [x] DOM-01 — Inventory authority/recovery/gaps theo workflow đã lưu ở `docs/development-qualification/DOMAIN_LIFECYCLE_AUDIT_20261208.md`. Đây là audit đọc source, không phải acceptance toàn lifecycle. Đã chọn lỗi cụ thể DOM-EVAL-01 để sửa trước meeting.
+4. [ ] DOM-02 — Đóng từng khoảng trống recovery đã chứng minh ở DOM-01: attempt/history/correlation, leases/heartbeat/backoff/cancel/shutdown, stale result và duplicate mutation. Mỗi domain là một lát riêng; proof unit/SQL restart/offline, không replay unknown external outcome.
+
+   DOM-EVAL-01 đã đóng scope hẹp: owner refresh/explicit retry phục hồi evaluation bị bỏ dở; generation fence chặn late success/failure, không tăng interview attempt hoặc tự ra quyết định. Backend1445/206, lint0/strict/build PASS; SQL22/2 PASS gồm original recruitment18 + recovery4. Receipt `evaluation-recovery-1796722853636.receipt.json`. Dedicated attempt journal, full Admin controls và actual process-kill vẫn mở; không tick cả DOM-02.
+
+   Cập nhật tiếp DOM-EVAL-02: journal SQL attempt/AI links và hooks trước dispatch đã triển khai; migration rollback bảo vệ lịch sử. Journal7 + recovery4 + recruitment18 + Admin HTTP5 + actual process-crash1 PASS. Crash test dừng đúng child do fixture tạo, sau đó tăng tuổi expiry trong fixture; không giả đã đo11 phút hoặc gọi model thật. Frontend1066 PASS; browser7/7 trên build `MXirOmOSQWr3iGk3uRNQH`, gồm55 attempts/trang3/refresh/Light-Dark/mobile và video. Xem `INTERVIEW_EVALUATION_JOURNAL.md`. Autonomous scanner/heartbeat, command retry/cancel của Admin và các domain khác vẫn mở.
+
+   Ngày 15/12, đã bổ sung scanner khôi phục lượt chấm hết hạn, nối heartbeat và pause/suspend/shutdown vào DomainWorkers. SQL21/3 PASS, strict/lint/build Backend PASS. Scanner dùng cùng authority recovery, ghi system audit và chờ yêu cầu chấm lại. Admin retry/cancel và những khoảng trống domain khác vẫn mở.
+5. [ ] OPS-01 — Hoàn thiện phần còn thiếu của CV Processing Monitor và domain job details/controls trên SQL: search/filter/pagination, timelines, links, retry/cancel/priority theo nghiệp vụ; kiểm quyền/audit/idempotency và refresh/restart.
+
+   OPS-EVAL-READ đã có API Admin role/permission hiện hành, bốn stream SQL phân trang và nguồn `interview_evaluation` trong registry; UI nối dữ liệu thật, polling khi visible và Unknown cho model/timing thiếu. Read scope đã có SQL5/browser proof; chưa có command authority mới, không tick toàn OPS-01.
+6. [ ] OPS-02 — Worker/concurrency/pause-resume và alerts backlog/stalled/offline/escalation; metric không có nguồn là Unknown. Kiểm bằng fixture clock/worker và SQL history, không tạo dữ liệu giả trên dashboard.
+7. [x] MEET-01 — Đặc tả/adapter boundaries/state/errors/consent/retention và acceptance matrix đã lưu ở `docs/development-qualification/INTERVIEW_MEETING_SPEC.md`, tái sử dụng interview authority; rubric70/30, trên70 và tối đa3 lượt. Chỉ hoàn tất đặc tả, implementation media/API/supervision vẫn NOT IMPLEMENTED; không suy ra functional acceptance từ tài liệu.
+8. [ ] MEET-02A — Lưu SQL session/turn/event idempotent và ownership, khôi phục snapshot/phiên sau restart. Migrations trên isolated DB; duplicate/concurrent/stale/unauthorized tests; không để reconnect tạo lượt phỏng vấn mới.
+9. [ ] MEET-02B — API phiên/turn/cancel/snapshot dùng authority hiện có, version và request IDs. API+SQL kiểm cross-user, duplicate, cancel và lỗi kỹ thuật không thành rejection; không đổi text interview đang hoạt động.
+
+   Mốc09/12: meeting controls và transcript draft/confirm đã có SQL38/3 PASS (meeting20 + recruitment18), control unit6, strict compiler/lint PASS. Confirm dùng cùng transaction với authority answer/follow-up; duplicate/stale/rollback/role revocation đã kiểm. Chưa tick toàn MEET-02A/B: speech lease/recovery, Admin meeting history và actual process-kill vẫn mở. Xem `INTERVIEW_MEETING_IMPLEMENTATION.md`; microphone/STT/TTS/UI/giám sát chưa hoàn thành.
+10. [ ] MEET-02C — Mic/camera preflight và meeting UI có captions/listening/thinking/speaking/reconnect/text fallback; đóng media tracks khi rời phiên. FE tests và actual browser permission/device/lifecycle tests, cả light/dark/mobile.
+
+    Mốc media UI09/12, đối chiếu source11/12: giao diện meeting đã nối SQL snapshot/consent/draft/edit/confirm, AudioWorklet PCM16/16kHz tối đa180 giây, camera xem trước tùy chọn, TTS identity/version/generation và cleanup/không tự bật thiết bị sau refresh. Full FE1106/324, BE1493/214, strict/typecheck/lint0/build PASS; SQL72/6 PASS trên database cô lập. Build `jPvVI0Lzs9NKeT45GTcC5` chưa có browser acceptance: hai lần11/12 SAFE_STOP do RAM, guard giữ nguyên. Không tick cả MEET-02C; xem `INTERVIEW_MEETING_UI.md`.
+
+    Ngày 13/12, sửa polling đến trễ có thể làm giao diện bỏ trạng thái đã tạm dừng. Kiểm thử tập trung meeting 13 PASS. Hai lần mở rộng sang bộ test giao diện tuyển dụng đều SAFE_STOP vì RAM. Chạy lại FE đầy đủ và browser trên bản build sau sửa khi đến nhóm tác vụ nặng.
+11. [ ] MEET-02D — STT adapter với audio limits/timeout/cancel, transcript xác nhận gắn question/turn; lỗi nghe phải nói lại/chưa đủ dữ liệu. Local protocol fixtures; không dùng browser speech service không rõ đường truyền và không chạy model thật trên development.
+
+   Mốc09/12 tiếp: STT upload HTTP thật/SQL lease/draft đã triển khai; final Backend1489/213, Frontend1068, strict/typecheck/lint0/build và SQL65/6 PASS. Ports/registry38 fixture tests; worker/migration14 và FE controls8 scoped PASS. Đã tái hiện/sửa lỗi khóa SQL và cancellation giữa admission/dispatch, giữ FAIL gốc. Build `IujQ3FUbhClfmPVNk6kfF` chưa có browser acceptance. Chưa tick cả nhóm: actual process-kill, media UI/browser, authorized TTS/playback, Admin speech history và giám sát còn mở. Xem `INTERVIEW_SPEECH_PROCESSING.md`.
+12. [ ] MEET-02E — TTS adapter và điều phối lượt nói/ngắt lời, không chào/hỏi lặp hoặc phát audio cũ. Fixtures timeout/cancel/duplicate/out-of-order, transcript đồng bộ; provider runtime cấu hình được, không fallback Cloud/Mock trái chế độ.
+
+    Ngày 15/12, ưu tiên luồng demo 18/12. Meeting có nút xin làm rõ, hướng dẫn dùng chat, dừng giọng đọc cũ, khôi phục bản chép lời đúng lượt và tự cập nhật khi kết nối phục hồi. Bộ kiểm thử tập trung PASS 27 ca và lint PASS 4 file TSX. Build và browser rehearsal vẫn mở. Xem `docs/development-qualification/INTERVIEW_MEETING_DEMO.md`.
+13. [ ] MEET-04A — Ghi nhận visibility/focus/camera/screen-share events với thời gian server và client, reconnect/dedupe/size/rate limits. Đây là tín hiệu, không bằng chứng kết luận gian lận; kiểm spoofed/duplicate/out-of-order/offline events.
+    Ngày 15/12, nối tín hiệu tab, tiêu điểm và kết nối lại qua API ứng viên có đồng ý theo phiên bản phòng. Admin có lịch sử phân trang, quyền hiện hành và audit khi xem. Policy 15 PASS, FE 21 PASS. Migration và hai ca HTTP/SQL đã viết, chờ chạy cô lập. Camera/screen-share và browser thật vẫn mở.
+14. [ ] MEET-04B — Chia sẻ màn hình có cấp quyền, cảnh báo/tạm dừng/khôi phục theo policy; theo dõi phạm vi capture khi browser cung cấp. Không tuyên bố khóa máy/đọc mọi phần mềm/phát hiện điện thoại ngoài khung hình. Browser tests và user-visible explanation.
+15. [ ] MEET-04C — Lưu bằng chứng cần thiết có consent, retention, storage budget, RBAC/audit; Admin xem timeline gắn câu hỏi. Tách điểm chuyên môn với trạng thái cần xác minh; không auto-reject/trừ điểm vì tín hiệu yếu hoặc lỗi kỹ thuật. Test quyền/xóa hết hạn và không lộ dữ liệu trong telemetry.
+16. [ ] MEET-05 — Câu hỏi follow-up/bài thực hành ngắn kiểm chứng lời giải theo role, không lộ đáp án/vượt phạm vi; tác phong chỉ nhận xét hành vi giao tiếp có dẫn chứng trong rubric. Cập nhật golden transcript và deterministic fixtures, semantic labels vẫn provisional.
+17. [ ] MEET-03 — E2E toàn luồng meeting/giám sát và restart/cancel/timeout/duplicate/auth; actual browser media fixtures và video đúng build. Real Vietnamese STT/TTS quality, latency, phone-detection/vision nếu chọn và concurrent voice capacity là acceptance riêng, chưa chứng minh bằng mock.
+18. [ ] AI-NEXT — Hoàn thiện matrix toàn12 Agent + CV structured task; fixtures domain state/user status/recovery/auth, golden dataset/review worksheet/LangSmith tooling và Ollama protocol/security. Không gọi model trả phí, không tự gắn human-reviewed.
+19. [ ] DR-NEXT — Đóng khoảng trống SQL/files/config/secrets backup, restore consistency/timing, retention/off-host/alerts và rollback. Audit tooling/evidence đã có trước, chỉ bổ sung thiếu; isolated dry-run/native tests, không upload sai tài khoản hoặc lộ recovery key.
+20. [ ] DEP-NEXT — Windows preflight/package/install/update/rollback/schedule/rotation/TLS/firewall/health/runtime config; phân biệt NEXT_PUBLIC build-time. Syntax/dry-run/isolated tests; không cài service/deploy trên development.
+
+    Ngày 13/12, preflight speech đã xác minh cấu hình bằng validator từ build và môi trường tiến trình riêng. Kiểm tra native 7 PASS và package/runtime manifest 7 PASS xác nhận template và hướng dẫn có trong gói. Xem `MEET-DEPLOY` trong traceability matrix. Các bước chạy dịch vụ và nghiệm thu gói production vẫn riêng.
+21. [ ] SEC-NEXT — Advisories tương thích, lint, upload/PDF adversarial, privacy, SQL locking/pool/races/N+1, model/context/token/rate-card. Fix có regression test; chưa fix an toàn phải giữ dependency-path/mitigation/blocker.
+22. [ ] LOAD-NEXT — Đủ10 HTTP workloads và profiles1–10.000 VU; stress/spike/soak/fault/recovery/DB. Phân tích CV392 trước, chạy bounded nhỏ và thu metric thật; thêm voice workload sau MEET-03, không đổi metadata receipts thành user-capacity claim.
+    Ngày 15/12, tách phép đo parser con và chỉ nạp thư viện DOCX khi đọc DOCX. Bộ kiểm parser/profiler 8 PASS. Dữ liệu một lần chạy PDF không dùng để kết luận mức tải; HTTP/SQL tải thật chờ nhóm tác vụ nặng.
+23. [ ] QUAL-FINAL — Khi implementation ổn định: full BE/FE/SQL/migration/security/worker/load/DR/deploy/browser đúng source cuối; sửa lỗi rồi rerun scope ảnh hưởng. Cập nhật RTM/hash/context/risk/release và archive quan trọng, giữ mọi FAIL/SAFE_STOP.
+24. [ ] PROD-GATES — Trên server thật: Ollama/model/speech runtime, tiếng Việt/quality/fairness/human labels, GPU/VRAM/latency/capacity, Windows SCM/reboot/HTTPS/firewall/off-host DR. Tách hardware/manual gates; chưa đủ không tuyên bố production acceptance. Commit/push/merge/deploy vẫn cần chỉ thị riêng.
+
+Checkpoint sau2–3 lát: focused tests/build/typecheck phù hợp và evidence theo source; giữ resource guards. Các mục DOM/OPS/AI/DR/SEC lớn là nhóm công việc: trước mỗi mutation phải chọn một khoảng trống đã audit và chia lát tối đa khoảng5 file, không viết toàn bộ một lượt.
+
+## Mốc ưu tiên trước khi hợp nhất — giữ để truy vết
+
+Thực hiện theo thứ tự; không xóa/tick thay các checklist lịch sử bên dưới. Xem phần ưu tiên hiện hành trong `plan.md` và `docs/development-qualification/REQUIREMENTS_TRACEABILITY_MATRIX.md`.
+
+- [x] CUR-01 / P0: Bỏ manual override ở Backend/DTO và cả hai UI; chỉ giảng viên/Admin được đánh giá sau AI/trusted tests đạt cho đúng commit mới nhất; giữ RBAC, version, freshness và audit accepted review ID.
+- [x] CUR-02 / P0: Thông báo đỏ khi AI trả bài; phân biệt lỗi kỹ thuật/chưa đủ bằng chứng; bố cục score/summary/findings/checks/next step và kết quả chính thức riêng, không giả tiến độ.
+- [x] CUR-03 / P0: Sửa xác nhận điểm trừ ở UI chính; giữ draft, bắt buộc acknowledge server deduction và hủy acknowledge khi đổi rubric; không đổi công thức điểm.
+- [x] CUR-04 / P0: BE1436/205, FE1059, SQL35, native37 và browser7 PASS; có video/ảnh build7SOA7amHeCAzrOASpJFJe, SQL/audit/read-refresh/re-login/mobile proof; context/matrix đã cập nhật. Không đồng nghĩa hoàn tất prompt tổng.
+- [ ] CUR-05 / P0: Cô lập output `test/e2e-ids.json` gây source drift trong regression; giữ48 PASS/0 FAIL và wrapper FAIL gốc; không loại assertion hay hạ fingerprint guard. Đạt khi output có owner/path runtime rõ ràng và rerun không làm đổi source.
+- [ ] DOM-NEXT / P1a: Chọn từng domain job còn thiếu và đóng lifecycle/recovery/idempotency/unknown-outcome handling. Mỗi lát phải có proof SQL và trạng thái UI trước khi chuyển domain.
+- [ ] OPS-NEXT / P1b: Đóng chi tiết/controls theo domain, worker/concurrency/priority và worker/backlog/escalation alerts còn thiếu; kế thừa CV Monitor và SQL alert history đã đạt.
+- [ ] MEET-01 / P1c — yêu cầu bổ sung 08/12: Đặc tả phỏng vấn dạng meeting. Phạm vi đề xuất: ứng viên nói với AI, mic/camera preview, AI có giọng nói/avatar đơn giản, captions và trạng thái kết nối; giữ text fallback và server-authoritative interview state/rubric. Tách rõ camera preview, ghi hình và avatar video; chưa coi lựa chọn nhà cung cấp/phạm vi ghi hình là đã được duyệt.
+- [ ] MEET-02 / sau MEET-01: Triển khai transport/UI và adapter STT/TTS theo lát nhỏ; tái sử dụng Conversation/Evaluator Agent, turn/question IDs, authorization và SQL persistence. STT lỗi/thiếu tiếng nói phải recover/chưa đủ bằng chứng, không tự đánh trượt; không đổi trọng số70/30 hoặc ngưỡng trên70.
+- [ ] MEET-03 / sau MEET-02: Fixture audio/transcript/protocol, duplicate/reconnect/restart/cancel/permissions và browser media tests; consent/retention/size limits nếu lưu media. Tiếng Việt, STT/TTS quality, end-to-end latency và concurrent voice sessions cần qualification riêng trên runtime/hardware thật. Không tải model/cài Ollama/chạy inference/paid Cloud trên development; không mặc định thêm LiveKit hoặc dịch vụ mới khi luồng đơn giản đáp ứng được.
+- [ ] AI-NEXT / P2: Đóng domain E2E matrix còn thiếu cho12 Agent + CV structured task, bao gồm mode meeting sau khi triển khai. Không chờ independent label review và không tự gắn HUMAN_REVIEWED/INDEPENDENT_VERIFIED.
+- [ ] DR-NEXT / P3a: Audit source/evidence hiện có trước; chỉ bổ sung phần còn thiếu của coordinated backups/restore/retention/off-host/alerts/rollback và Windows deployment tooling; không dựng lại hệ thống đã đạt.
+- [ ] SEC-NEXT / P3b: Đóng security/privacy/parser/performance gaps; advisory không có fix an toàn phải giữ blocker có bằng chứng.
+- [ ] LOAD-NEXT / P4: Hoàn thiện mixed AI/domain và failure/recovery/stress/spike/soak/DB workloads; chỉ chạy bounded profiles phù hợp máy, không suy ra10.000 users từ receipts.
+- [ ] QUAL-FINAL / P5: Khi implementation ổn định, chạy toàn bộ gate và registry SQL còn thiếu, browser/video đúng build, source/evidence hashes, matrix/risk/release checklist. Mọi FAIL/SAFE_STOP phải giữ.
+- [ ] PROD-GATES / P6: Tách Ollama/hardware, reviewed-label quality, Windows Server/SCM/reboot/real DR và quyền deploy thành gate riêng. Không bắt development chờ reviewer, không tự commit/push/merge/deploy.
+
+## Checklist và kết quả lịch sử — giữ nguyên bên dưới
+
 > Cập nhật 24/10/2026 — **đã được người dùng duyệt; M00/M01 và toàn G1 đạt local + CI, đã kích hoạt runtime chính, dữ liệu giữ nguyên; tiếp theo G2**. Các task chỉ được tick khi có bằng chứng. Audit source/CI và lựa chọn nghiệp vụ đã ghi ở [kế hoạch](plan.md); không đánh đồng audit với nghiệm thu tính năng.
 
 Khi thực hiện, mỗi task bổ sung cột/ngày ghi nhận: `commit FE/BE • test • expected/actual • PASS/FAIL/BLOCKED • evidence`. Chỉ tick khi đủ bằng chứng. Nhóm file là phạm vi dự kiến; tách nhỏ thêm nếu một task cần hơn khoảng 5 file.
@@ -223,3 +311,21 @@ Khi thực hiện, mỗi task bổ sung cột/ngày ghi nhận: `commit FE/BE �
 - [x] G5: mời/nhận/mời lại GitHub, branded mail và webhook live có bằng chứng. [Checkpoint 26/10](../docs/ACCEPTANCE-CHECKPOINT-20261026.md): hai lần resend click UI, pending bị hủy được khôi phục; accepted readback. Webhook HTTPS tạm đã inactive sau nghiệm thu.
 - [x] G6 local: policy, phê duyệt, ledger, worker quyền GitHub và hai DB native đạt; quyền accepted chưa rõ nguồn được giữ để Admin đối chiếu.
 - [ ] G7: tài liệu có nguồn, demo hai vai, code/doc đã push, CI/evidence cùng commit pair.
+
+
+## Production operations continuation — December 2026
+
+Existing unchecked tasks above are preserved. Refer to plan.md section 12 and the development traceability matrix; no implicit publish/deploy authorization follows from older checklist items.
+
+- [x] OPSW-01: Additive operational schema and strict controls; isolated transactional round-trip and history-preserving rollback guard PASS.
+- [x] OPSW-02: CV worker control/heartbeat/drain; pause/restart/two-process concurrency/post-claim drain and unchanged business authority PASS.
+- [x] OPSW-03: Admin API; real SQL paging beyond 50, RBAC, CAS, concurrent UUID replay and atomic audit PASS.
+- [x] OPSW-04: Ops UI; polling/Unknown/confirmations and actual final-build browser/API/SQL with video PASS.
+- [x] Checkpoint: CV worker slice end-to-end; BE 1258/FE 957 unit tests, builds/typecheck/zero-warning lint PASS; focused SQL/browser 69 PASS. See DOMAIN_WORKER_OPERATIONS.md. This is not all-domain completion.
+- [x] OPSW-05: Revision-fenced CV queue priority with safe claim ordering; no score/hiring changes. SQL scenarios and current-build actual priority/audit PASS.
+- [x] OPSW-06: Mail integration; real SMTP DATA uncertainty and pre-connection recovery, safe controls/drain. Original FAIL preserved; current-build UI pause/resume PASS.
+- [x] OPSW-07: Repository access integration; numeric identity, lease/attempt fencing, scoped 56-job/56-attempt paging and shared typed owner/staff/Admin timeline. Final affected SQL116/browser4 and BE1264/FE969 full checks PASS. Broader final qualification remains open.
+- [x] OPSW-08: Participation/no-show scans with lock-order, dedupe, pause and graceful-stop coverage; affected SQL41/current-build Admin controls PASS.
+- [x] OPSW-09: Repository-sync/learning-alert controls; durable repository creation dispatch/unknown-outcome and explicit Admin resolution added after real reproducer. SQL and current-build actual UI PASS.
+- [x] OPSW-10: Knowledge claim/recovery and telemetry outbox controls integrated; SQL pause/restart/process-crash and lease/retry exhaustion tests PASS. Current typed Admin waiting/cancel UI and nine-queue controls PASS. This does not close the broader all-domain detail/scenario matrix.
+- [ ] Final checkpoint: rerun qualification on final source and update evidence/matrix/risk/release gates; independent AI acceptance stays pending real review/model evidence.

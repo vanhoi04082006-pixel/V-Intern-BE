@@ -1,4 +1,4 @@
-/** Independent prompts: test runtime behavior and evidence, not exact model phrasing. */
+/** Synthetic held-out prompts for runtime contracts; no independent human semantic review is claimed. */
 export const BUSINESS_HOLDOUTS = [
   {
     feature: "interview_conversation",

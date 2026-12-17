@@ -6,6 +6,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import {
   lstat,
   mkdir,
@@ -21,6 +22,7 @@ const MIME = {
   pdf: "application/pdf",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 };
+const packagedParser = resolve(__dirname, "..", "..", "scripts", "extract-cv.cjs");
 @Injectable()
 export class CvStorage {
   private activeParsers = 0;
@@ -62,20 +64,25 @@ export class CvStorage {
   }
 
   private async parse<T>(bytes: Buffer, format: "pdf" | "docx", valid: (value: unknown) => value is T, countPages = false): Promise<T> {
-    if (this.activeParsers >= 2)
+    const setting=(key:string,fallback:number,min:number,max:number)=>{const value=Number(this.config.get(key,fallback));if(!Number.isSafeInteger(value)||value<min||value>max)throw new ServiceUnavailableException({code:'CV_EXTRACTOR_CONFIGURATION',message:'Bộ đọc CV chưa có cấu hình tài nguyên hợp lệ.'});return value;};
+    const maximum=setting('CV_PARSER_MAX_CONCURRENT',2,1,16),heap=setting('CV_PARSER_HEAP_MB',128,64,1024),timeout=setting('CV_PARSER_TIMEOUT_MS',20000,1000,120000),outputLimit=setting('CV_PARSER_MAX_OUTPUT_BYTES',512000,1024,4194304);
+    if (this.activeParsers >= maximum)
       throw new ServiceUnavailableException({
         code: "CV_EXTRACTOR_BUSY",
         message: "Bộ đọc CV đang bận. Vui lòng chờ rồi gửi lại.",
       });
     this.activeParsers++;
     try {
+      const parser = existsSync(packagedParser)
+        ? packagedParser
+        : resolve(global.process.cwd(), "scripts", "extract-cv.cjs");
       return await new Promise<T>(
         (resolveResult, reject) => {
           const process = spawn(
             global.process.execPath,
             [
-              "--max-old-space-size=128",
-              join(global.process.cwd(), "scripts", "extract-cv.cjs"),
+              `--max-old-space-size=${heap}`,
+              parser,
             ],
             {
               env: cvProcessEnvironment(global.process.env),
@@ -98,7 +105,7 @@ export class CvStorage {
               }),
             );
           };
-          const timer = setTimeout(fail, 20000);
+          const timer = setTimeout(fail, timeout);
           timer.unref();
           process.on("error", fail);
           process.stdin.on("error", fail);
@@ -106,7 +113,7 @@ export class CvStorage {
           process.stdout.setEncoding("utf8");
           process.stdout.on("data", (chunk: string) => {
             result += chunk;
-            if (Buffer.byteLength(result) > 512000) fail();
+            if (Buffer.byteLength(result) > outputLimit) fail();
           });
           process.on("close", (code) => {
             if (settled) return;

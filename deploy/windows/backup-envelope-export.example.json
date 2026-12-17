@@ -1,0 +1,1 @@
+{"bundle":"<project>/backups/bundles/<job UUID>","expectedManifestHash":"<trusted SHA-256>","encryptionKeyFile":"<project>/private/transport-key.bin","exportId":"<fresh UUID>","outputDirectory":"<project>/backups/exports","maxPlaintextBytes":268435456,"maxCiphertextBytes":269549568,"minimumRemainingBytes":1073741824,"timeoutMs":600000}

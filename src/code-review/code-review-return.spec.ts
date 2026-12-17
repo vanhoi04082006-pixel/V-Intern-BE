@@ -1,8 +1,29 @@
 import { CodeReviewService } from './code-review.service';
 import type { CodeReviewResult } from './code-review-policy';
 
-function fixture(options: { score?: number; testStatus?: string; failedTests?: number; providerFails?: boolean; beforeFinalize?: (state: ReviewState) => void } = {}) {
+it('notifies an AI rejection with an explicit outcome type and actionable sections', async () => {
+  const f = fixture({ score: 35 }); await f.run();
+  expect(f.state.notifications).toEqual(expect.arrayContaining([expect.objectContaining({
+    type: 'task.ai_review.needs_changes', title: expect.stringContaining('chưa đạt'),
+    body: expect.stringMatching(/Điểm AI:[\s\S]*Nhận xét:[\s\S]*Bước tiếp theo:/),
+  })]));
+});
+
+it('does not write old evidence after a review lease is replaced during protected grading',async()=>{
+ const f=fixture({beforeEvidence:state=>{state.review!.leaseId='new-worker-lease';}});await f.run();
+ expect(f.state.review?.evidenceJson).toBeNull();expect(f.providerReached()).toBe(false);
+ expect(f.state.submission.status).toBe('submitted');expect(f.state.notifications).toHaveLength(0);
+});
+it('rechecks current task context at provider dispatch after the AI admission wait',async()=>{
+ const f=fixture({beforeAiDispatch:state=>{state.task.version++;}});await f.run();
+ expect(f.providerReached()).toBe(false);expect(f.state.submission.status).toBe('submitted');
+ expect(f.state.notifications).toHaveLength(0);
+});
+
+function fixture(options: { score?: number; testStatus?: string; failedTests?: number; providerFails?: boolean; persistBeforeProvider?: boolean; rejectCorrelation?: boolean; beforeEvidence?: (state:ReviewState)=>void; beforeAiDispatch?: (state:ReviewState)=>void; beforeFinalize?: (state: ReviewState) => void } = {}) {
   const state: ReviewState = {
+    reviewerActive: true,
+    mentorId: 'mentor',
     submission: { id: 'submission', internId: 'student', taskId: 'task', status: 'submitted', headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40), repositoryId: 'repository', summary: 'My implementation' },
     task: { id: 'task', assigneeId: 'student', projectId: 'project', sprintId: 'sprint', code: 'TASK-1', title: 'Storage', status: 'review', version: 3 },
     review: null,
@@ -19,6 +40,7 @@ function fixture(options: { score?: number; testStatus?: string; failedTests?: n
     return assignment ? (assignment[1] ? params[Number(assignment[1])] : assignment[2]) : undefined;
   }
   const query = jest.fn(async (sql: string, params: unknown[] = []) => {
+    if (sql.includes('SELECT @valid=1 FROM tasks')) return [{ changed: options.rejectCorrelation ? 0 : 1 }];
     if (/INSERT INTO submission_code_reviews/i.test(sql)) {
       state.review = { id: String(params[0]), leaseId: String(params[3]), headSha: state.submission.headSha, status: 'running', resultJson: null, evidenceJson: null, createdAt: new Date() };
       return [];
@@ -57,8 +79,8 @@ function fixture(options: { score?: number; testStatus?: string; failedTests?: n
     if (/FROM task_specs/i.test(sql)) return [{ specJson: '{"requirements":"Validate and persist notes"}', templateCode: 'NOTES' }];
     if (/SELECT r.ownerLogin/i.test(sql)) return [{ ownerLogin: 'owner', repoName: 'coursework' }];
     if (/WITH staff AS/i.test(sql)) return [{ id: 'mentor', basePath: '/instructor' }];
-    if (/FROM projects/i.test(sql)) return [{ mentorId: 'mentor' }];
-    if (/FROM users/i.test(sql)) return [{ status: 'active' }];
+    if (/FROM projects/i.test(sql)) return [{ mentorId: state.mentorId }];
+    if (/FROM users/i.test(sql)) return [{ status: state.reviewerActive ? 'active' : 'locked' }];
     if (/SELECT sessionId FROM sprints/i.test(sql)) return [{ sessionId: 'session' }];
     if (/COUNT\(1\)/i.test(sql)) return [{ n: 1 }];
     if (/FROM tasks\b/i.test(sql)) return [{ ...state.task }];
@@ -80,19 +102,28 @@ function fixture(options: { score?: number; testStatus?: string; failedTests?: n
     const before = structuredClone(state);
     try { return await work(em); } catch (error) { Object.assign(state, before); throw error; }
   } };
-  const ai = { generateStructuredWithRun: async () => {
+  let providerReached = false;
+  const ai = { generateStructuredWithRun: async (invocation: { onRunPersisted?: (id: string) => Promise<void>;beforeDispatch?:()=>Promise<void> }) => {
+    if (options.persistBeforeProvider) await invocation.onRunPersisted?.('ai-run');
+    options.beforeAiDispatch?.(state);await invocation.beforeDispatch?.();
+    providerReached = true;
     if (options.providerFails) throw new Error('Provider unavailable');
     return { data: result, run: { id: 'ai-run' } };
   } };
   const deps = [db, { getOneDetailed: async () => ({ ...state.task }) }, {
-    accessSnapshot: async (id: string) => ({ roles: new Set([id === 'mentor' ? 'instructor' : 'intern']), permissions: new Set(id === 'mentor' ? ['tasks.manage'] : []) }), hasRole: async () => false,
+    accessSnapshot: async (id: string) => {
+      const staff = id === 'mentor' || id === state.mentorId;
+      return { roles: new Set(staff ? ['instructor'] : ['intern']), permissions: new Set(staff ? ['tasks.manage'] : []) };
+    }, hasRole: async () => false,
   }, {
     collect: async () => ({ complete: true, files: [] }), evidenceSummary: () => ({}), assertFresh: async () => options.beforeFinalize?.(state),
-  }, { grade: async () => ({ status: options.testStatus ?? 'completed', passed: options.failedTests ? 0 : 1, failed: options.failedTests ?? 0 }) }, ai] as unknown as ConstructorParameters<typeof CodeReviewService>;
-  return { state, result, run: () => new CodeReviewService(...deps).run(state.submission.id, { userId: 'student', email: '' }) };
+  }, { grade: async () => {options.beforeEvidence?.(state);return { status: options.testStatus ?? 'completed', passed: options.failedTests ? 0 : 1, failed: options.failedTests ?? 0 };} }, ai] as unknown as ConstructorParameters<typeof CodeReviewService>;
+  return { state, result, query, providerReached: () => providerReached, run: () => new CodeReviewService(...deps).run(state.submission.id, { userId: 'student', email: '' }) };
 }
 
 interface ReviewState {
+  reviewerActive: boolean;
+  mentorId: string;
   submission: { id: string; internId: string; taskId: string; status: string; headSha: string; baseSha: string; repositoryId: string; summary: string };
   task: { id: string; assigneeId: string; projectId: string; sprintId: string; code: string; title: string; status: string; version: number };
   review: null | { id: string; leaseId: string; status: string; createdAt: Date; [key: string]: unknown };
@@ -105,7 +136,7 @@ it.each([{ score: 35 }, { failedTests: 1 }])('automatically returns a genuinely 
   expect(f.state.review?.status).toBe('needs_changes');
   expect(f.state.submission.status).toBe('ai_rework');
   expect(f.state.task.status).toBe('doing');
-  expect(f.state.notifications).toContainEqual(expect.objectContaining({ userId: 'student', type: 'task.ai_review', body: f.result.summary }));
+  expect(f.state.notifications).toContainEqual(expect.objectContaining({ userId: 'student', type: 'task.ai_review.needs_changes', body: expect.stringContaining(f.result.summary) }));
 });
 
 it('keeps a passing submission pending for the instructor rather than completing it', async () => {
@@ -165,4 +196,31 @@ it('does not finalize or notify from a superseded review lease', async () => {
   expect(f.state.task.status).toBe('review');
   expect(f.state.review?.status).toBe('running');
   expect(f.state.notifications).toHaveLength(0);
+});
+it('rejects a result when the managing reviewer was locked while AI was running', async () => {
+  const f = fixture({ score: 35, beforeFinalize: state => { state.reviewerActive = false; } });
+  await f.run();
+  expect(f.state.review?.status).toBe('failed');
+  expect(f.state.review?.errorCode).toBe('AI_REVIEWER_UNAVAILABLE');
+  expect(f.state.submission.status).toBe('submitted');
+  expect(f.state.task.status).toBe('review');
+  expect(f.state.notifications).toHaveLength(0);
+});
+it('does not apply an old reviewer result after the project managing mentor changes', async () => {
+  const f = fixture({ score: 35, beforeFinalize: state => { state.mentorId = 'replacement-mentor'; } });
+  await f.run();
+  expect(f.state.review?.status).toBe('failed');
+  expect(f.state.review?.errorCode).toBe('AI_REVIEWER_UNAVAILABLE');
+  expect(f.state.submission.status).toBe('submitted');
+  expect(f.state.task.status).toBe('review');
+  expect(f.state.notifications).toHaveLength(0);
+});
+it('awaits the durable AI correlation hook before provider work and keeps the submission pending if linking fails', async () => {
+  const f = fixture({ score: 35, persistBeforeProvider: true, rejectCorrelation: true });
+  await f.run();
+  expect(f.providerReached()).toBe(false);
+  expect(f.state.review?.status).toBe('failed');
+  expect(f.state.submission.status).toBe('submitted');expect(f.state.task.status).toBe('review');
+  expect(f.state.notifications).toHaveLength(0);
+  expect(f.query).toHaveBeenCalledWith(expect.stringContaining('JSON_VALUE'), expect.arrayContaining(['ai-run']));
 });

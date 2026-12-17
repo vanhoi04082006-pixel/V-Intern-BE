@@ -15,6 +15,7 @@ import { RecruitmentService } from "../recruitment/recruitment.service";
 import { RecruitmentProfile } from "../recruitment/entities/recruitment-profile.entity";
 import { computeAttemptGate } from "../recruitment/attempt-policy";
 import { applicationEmail } from './application-email';
+import { recordCvProcessing } from './cv-processing-journal';
 export const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 
@@ -32,6 +33,7 @@ export interface CandidateApplication {
   fullName: string;
   email: string;
   status: string;
+  lastCode?: string | null;
   verifiedAt: Date | null;
   segmentsJson: string | null;
   revision: number;
@@ -54,6 +56,7 @@ export class ApplicationsService {
       "INSERT INTO application_events(applicationId,kind,message) VALUES(@0,@1,@2)",
       [id, kind, message],
     );
+    await recordCvProcessing(em,id,kind);
   }
   async apply(
     dto: ApplyDto,
@@ -265,6 +268,7 @@ export class ApplicationsService {
       roundId: app.roundId,
       roundName: round?.name ?? null,
       status: applicationStatus ?? app.status,
+      processingState: app.status==='queued'&&app.lastCode==='WAITING_FOR_AI'?'WAITING_FOR_AI':null,
       matchedRole: app.matchedRole,
       revision: app.revision,
       hasCv: !!app.fileId,
@@ -301,7 +305,7 @@ export class ApplicationsService {
           retained = used.length > 0;
         }
         await em.query(
-          "UPDATE cv_applications SET fileId=@1,fileFormat=@2,fileSha256=@3,segmentsJson=@4,revision=revision+1,status=@5,factsJson=NULL,matchJson=NULL,matchContextHash=NULL,matchedRole=NULL,workerAttempts=0,leaseToken=NULL,leaseUntil=NULL,lastCode=NULL,updatedAt=SYSUTCDATETIME() WHERE id=@0",
+          "UPDATE cv_applications SET fileId=@1,fileFormat=@2,fileSha256=@3,segmentsJson=@4,revision=revision+1,status=@5,factsJson=NULL,matchJson=NULL,matchContextHash=NULL,matchedRole=NULL,workerAttempts=0,leaseToken=NULL,leaseUntil=NULL,lastCode=NULL,processingStartedAt=NULL,processingCompletedAt=NULL,processingStage=NULL,processingPriority=0,updatedAt=SYSUTCDATETIME() WHERE id=@0",
           [
             app.id,
             stored.id,
@@ -367,6 +371,8 @@ export class ApplicationsService {
     );
     return {
       ...(await this.view(application)),
+      candidateUserId: application.userId ?? null,
+      email: application.email,
       analysis: {
         facts: analysis.factsJson ? JSON.parse(analysis.factsJson) : null,
         match: analysis.matchJson ? JSON.parse(analysis.matchJson) : null,

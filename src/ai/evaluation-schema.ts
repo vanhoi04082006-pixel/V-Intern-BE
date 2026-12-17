@@ -35,6 +35,36 @@ const MAX_CRITERION_FEEDBACK = 2000;
 const MAX_FEEDBACK = 4000;
 export const INTERVIEW_CRITERIA = ['knowledge', 'communication', 'problem_solving', 'english', 'confidence', 'reasoning'] as const;
 
+/** Transport schema complements the domain validator, which still owns bounds and evidence checks. */
+export function recruitmentEvaluationOutputSchema(detailed: boolean) {
+  const score = { type: 'number' };
+  const text = { type: 'string' };
+  const strings = { type: 'array', items: text };
+  const fields = {
+    technicalScore: score,
+    softSkillScore: score,
+    feedback: text,
+    strengths: strings,
+    weaknesses: strings,
+    criteria: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false, required: ['code', 'score', 'feedback'],
+        properties: { code: detailed ? { ...text, enum: INTERVIEW_CRITERIA } : text, score, feedback: text },
+      },
+    },
+    recommendedRole: { type: ['string', 'null'] },
+    roleRecommendation: {
+      anyOf: [{ type: 'null' }, {
+        type: 'object', additionalProperties: false, required: ['reason', 'evidencePositions', 'cvFactIndexes'],
+        properties: { reason: text, evidencePositions: { type: 'array', items: { type: 'integer' } },
+          cvFactIndexes: { type: 'array', items: { type: 'integer' } } },
+      }],
+    },
+  };
+  return { type: 'object', additionalProperties: false, properties: fields, required: Object.keys(fields) };
+}
+
 /** New conversational interviews require a complete skill assessment. Legacy results remain readable. */
 export function validateDetailedRecruitmentEvaluation(raw: unknown, allowedRoles: readonly string[] = RECRUITMENT_ROLE_CODES): RecruitmentEvaluationData {
   const result = validateRecruitmentEvaluation(raw, allowedRoles);

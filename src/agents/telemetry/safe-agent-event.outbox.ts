@@ -5,12 +5,17 @@ import { AgentStateStore } from '../runtime/agent-state.store';
 import { buildSafeExportEvent,exportDestination,sampledWorkflow,type SafeExportEvent,type ExportEnvironment } from './safe-agent-event';
 import { AgentTelemetryMetrics } from './agent-telemetry.metrics';
 import { safeAgentEvent } from './safe-local-agent-event';
+import { DomainWorkers } from '../../operations/domain-workers.service';
 export interface ExportLease{id:string;runId:string;sequence:number;generation:number;attempts:number;owner:string;environment:ExportEnvironment;project:string;createdAt:Date;rootCreatedAt:Date;rootExported:boolean;eventType:string;payload:SafeExportEvent}
 @Injectable()
 export class SafeAgentEventOutbox{
  readonly metrics=new AgentTelemetryMetrics();readonly destination:ReturnType<typeof exportDestination>;readonly enabled:boolean;
  readonly options:{batchSize:number;pollMs:number;shutdownMs:number;deliveryTimeoutMs:number};
- constructor(private readonly state:AgentStateStore,private readonly config:ConfigService){this.destination=exportDestination(config);this.enabled=Boolean(this.destination);this.options={batchSize:10,pollMs:1000,shutdownMs:4000,deliveryTimeoutMs:2000};}
+ constructor(private readonly state:AgentStateStore,private readonly config:ConfigService,private readonly workers:DomainWorkers=new DomainWorkers(state.db,config)){
+  this.destination=exportDestination(config);this.enabled=Boolean(this.destination);this.options={batchSize:10,pollMs:1000,shutdownMs:4000,deliveryTimeoutMs:2000};
+  this.workers.register('telemetry_export',this.enabled&&config.get('NODE_ENV')!=='test',1);
+ }
+ observeWorker(active:number,stopping=false,tick=false){this.workers.observe('telemetry_export',active,stopping,tick);}
  async record(runId:string,event:string,input:Record<string,unknown>={}){
   const id=randomUUID(),safe=safeAgentEvent(input);
   try{
@@ -29,20 +34,27 @@ export class SafeAgentEventOutbox{
   }catch{this.metrics.increment('sqlFailures');}
  }
  async claim():Promise<ExportLease[]>{
-  if(!this.destination)return [];const owner=randomUUID();
-  const rows=await this.state.db.query(`;WITH ready AS(SELECT TOP(10) e.id FROM agent_events e WITH(UPDLOCK,READPAST,ROWLOCK)
-    WHERE e.exportEnvironment=@0 AND e.exportProject=@1 AND e.exportAvailableAt<=SYSUTCDATETIME()
+  if(!this.destination||!await this.workers.canPoll('telemetry_export'))return [];const owner=randomUUID();
+  const rows=await this.state.db.transaction(async em=>{
+   if(!await this.workers.beforeClaim(em,'telemetry_export'))return [];
+   // A process crash consumes a dispatch attempt too; never issue a ninth lease.
+   await em.query(`UPDATE agent_events SET exportStatus='dead',exportErrorCode='EXPORT_RETRY_EXHAUSTED',exportOwner=NULL,exportLeaseUntil=NULL
+    WHERE exportEnvironment=@0 AND exportProject=@1 AND exportAttempts>=8
+    AND (exportStatus='pending' OR (exportStatus='leased' AND exportLeaseUntil<=SYSUTCDATETIME()))`,[this.destination!.environment,this.destination!.project]);
+   return em.query(`;WITH ready AS(SELECT TOP(10) e.id FROM agent_events e WITH(UPDLOCK,READPAST,ROWLOCK)
+    WHERE e.exportEnvironment=@0 AND e.exportProject=@1 AND e.exportAvailableAt<=SYSUTCDATETIME() AND e.exportAttempts<8
     AND (e.exportStatus='pending' OR (e.exportStatus='leased' AND e.exportLeaseUntil<=SYSUTCDATETIME()))
     AND NOT EXISTS(SELECT 1 FROM agent_events prior WHERE prior.runId=e.runId AND prior.exportSequence<e.exportSequence AND prior.exportStatus IN('pending','leased','dead'))
     ORDER BY e.createdAt,e.exportSequence)
    UPDATE e SET exportStatus='leased',exportOwner=@2,exportGeneration=exportGeneration+1,exportAttempts=exportAttempts+1,exportLeaseUntil=DATEADD(second,30,SYSUTCDATETIME())
    OUTPUT inserted.*,r.createdAt AS rootCreatedAt
-   FROM agent_events e INNER JOIN ready ON ready.id=e.id INNER JOIN agent_runs r ON r.id=e.runId;`,[this.destination.environment,this.destination.project,owner])as Array<Record<string,unknown>>;
+   FROM agent_events e INNER JOIN ready ON ready.id=e.id INNER JOIN agent_runs r ON r.id=e.runId;`,[this.destination!.environment,this.destination!.project,owner])as Promise<Array<Record<string,unknown>>>;
+  });
   const date=(value:unknown)=>value instanceof Date?new Date(value.getTime()):new Date(String(value));
   return rows.map(row=>({id:String(row.id).toLowerCase(),runId:String(row.runId).toLowerCase(),sequence:Number(row.exportSequence),generation:Number(row.exportGeneration),attempts:Number(row.exportAttempts),owner,environment:this.destination!.environment,project:this.destination!.project,createdAt:date(row.createdAt),rootCreatedAt:date(row.rootCreatedAt),rootExported:Number(row.exportSequence)>1,eventType:String(row.eventType),payload:JSON.parse(String(row.exportPayload))as SafeExportEvent}));
  }
  async ack(row:ExportLease){const [r]:Array<{changed:number}>=await this.state.db.query("UPDATE agent_events SET exportStatus='sent',exportSentAt=SYSUTCDATETIME(),exportOwner=NULL,exportLeaseUntil=NULL WHERE id=@0 AND exportOwner=@1 AND exportGeneration=@2 AND exportStatus='leased' AND exportLeaseUntil>SYSUTCDATETIME();SELECT @@ROWCOUNT changed",[row.id,row.owner,row.generation]);return r?.changed===1;}
- async retry(row:ExportLease,code:string){const safe=/^(HTTP_\d{3}|EXPORT_TIMEOUT|EXPORT_UNAVAILABLE)$/.test(code)?code:'EXPORT_UNAVAILABLE';const [r]:Array<{changed:number}>=await this.state.db.query("UPDATE agent_events SET exportStatus=CASE WHEN exportAttempts>=8 THEN 'dead' ELSE 'pending' END,exportAvailableAt=DATEADD(second,@3,SYSUTCDATETIME()),exportErrorCode=@4,exportOwner=NULL,exportLeaseUntil=NULL WHERE id=@0 AND exportOwner=@1 AND exportGeneration=@2 AND exportStatus='leased';SELECT @@ROWCOUNT changed",[row.id,row.owner,row.generation,Math.min(300,2**Math.min(row.attempts,8)),safe]);return r?.changed===1;}
- async release(row:ExportLease){await this.state.db.query("UPDATE agent_events SET exportStatus='pending',exportOwner=NULL,exportLeaseUntil=NULL WHERE id=@0 AND exportOwner=@1 AND exportGeneration=@2 AND exportStatus='leased'",[row.id,row.owner,row.generation]);}
+ async retry(row:ExportLease,code:string){const safe=/^(HTTP_\d{3}|EXPORT_TIMEOUT|EXPORT_UNAVAILABLE)$/.test(code)?code:'EXPORT_UNAVAILABLE';const [r]:Array<{changed:number}>=await this.state.db.query("UPDATE agent_events SET exportStatus=CASE WHEN exportAttempts>=8 THEN 'dead' ELSE 'pending' END,exportAvailableAt=DATEADD(second,@3,SYSUTCDATETIME()),exportErrorCode=@4,exportOwner=NULL,exportLeaseUntil=NULL WHERE id=@0 AND exportOwner=@1 AND exportGeneration=@2 AND exportStatus='leased' AND exportLeaseUntil>SYSUTCDATETIME();SELECT @@ROWCOUNT changed",[row.id,row.owner,row.generation,Math.min(300,2**Math.min(row.attempts,8)),safe]);return r?.changed===1;}
+ async release(row:ExportLease){await this.state.db.query("UPDATE agent_events SET exportStatus='pending',exportOwner=NULL,exportLeaseUntil=NULL WHERE id=@0 AND exportOwner=@1 AND exportGeneration=@2 AND exportStatus='leased' AND exportLeaseUntil>SYSUTCDATETIME()",[row.id,row.owner,row.generation]);}
  async refreshMetrics(){try{const [r]:Array<{n:number;lag:number}>=await this.state.db.query("SELECT COUNT(*) n,COALESCE(DATEDIFF_BIG(millisecond,MIN(createdAt),SYSUTCDATETIME()),0) lag FROM agent_events WHERE exportStatus IN('pending','leased')");this.metrics.set('pending',r.n);this.metrics.set('oldestLagMs',Number(r.lag));}catch{this.metrics.increment('sqlFailures');}}
 }

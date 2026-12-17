@@ -1,0 +1,22 @@
+{
+  "uploads": "<project>/data/uploads",
+  "configuration": "<project>/private/nonsecret-config",
+  "secrets": ["<project>/private/api.env", "<project>/private/web.env"],
+  "keyFile": "<project>/private/backup-key.bin",
+  "outputDirectory": "<project>/backups/bundles",
+  "receiptDirectory": "<project>/backups/receipts",
+  "maxBytes": 268435456,
+  "sql": {
+    "serverInstance": ".\\SQLEXPRESS",
+    "database": "VIntern_Production",
+    "directory": "<project>/backups/sql",
+    "trustServerCertificate": false,
+    "minimumRemainingBytes": 1073741824,
+    "maximumSourceBytes": 1099511627776,
+    "commandTimeoutSeconds": 180,
+    "processTimeoutSeconds": 600,
+    "powerShell": {"path": "<existing shared PowerShell 7>/pwsh.exe", "sha256": "<trusted SHA-256>"},
+    "script": {"path": "<release>/deploy/windows/Backup-VInternSql.ps1", "sha256": "<trusted SHA-256>"},
+    "budget": {"path": "<release>/deploy/windows/SqlBackupBudget.psm1", "sha256": "<trusted SHA-256>"}
+  }
+}

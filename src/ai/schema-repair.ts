@@ -6,7 +6,7 @@ import type { AiInvocation } from './ai-invocation';
 export async function generateWithSchemaRepair<T>(ai: AiService, params: AiInvocation<T>, repairInstruction: string) {
   try { return await ai.generateStructuredWithRun<T>(params); }
   catch (error) {
-    if (!(error instanceof AiInvalidResponseError)) throw error;
+    if (!(error instanceof AiInvalidResponseError)||!error.responseComplete) throw error;
     return ai.generateStructuredWithRun<T>({
       ...params, promptVersion: params.promptVersion + '-repair1', request: {
         ...params.request,

@@ -12,7 +12,16 @@ export const shopAiKeyProfiles = {
 
 const profileName = z.enum(['fast', 'interactive', 'analysis', 'document']);
 type ProfileName = z.infer<typeof profileName>;
-export type ShopAiKeyProfile = (typeof shopAiKeyProfiles)[ProfileName];
+const alternativeAnalysis = { model: 'gpt-5.4-mini', capability: 'reasoning', input: 2.25, output: 13.50, timeoutMs: 60000, outputTokens: 12000 } as const;
+export type ShopAiKeyProfile = (typeof shopAiKeyProfiles)[ProfileName] | typeof alternativeAnalysis;
+type Profiles = Record<ProfileName, ShopAiKeyProfile>;
+
+/** Explicit compatibility selection. The conservative gateway reservation uses the 3x price group. */
+export function resolveShopAiKeyProfiles(analysisModel?: string): Profiles {
+  if (!analysisModel || analysisModel === shopAiKeyProfiles.analysis.model) return shopAiKeyProfiles;
+  if (analysisModel === alternativeAnalysis.model) return { ...shopAiKeyProfiles, analysis: alternativeAnalysis };
+  throw new Error('Unsupported SHOPAIKEY_ANALYSIS_MODEL.');
+}
 type ModelRoute = { primary: ProfileName; fallback: ProfileName | null };
 
 const standard = {
@@ -55,7 +64,7 @@ export function shopAiKeyRoutes(overrides?: string): Record<ShopAiKeyRouteId, Mo
   }
 }
 
-export function shopAiKeyPolicyVersion(id: ShopAiKeyRouteId, route: ModelRoute, outputCap?: number): string {
-  const config = [id, shopAiKeyProfiles[route.primary], route.fallback && shopAiKeyProfiles[route.fallback], outputCap];
+export function shopAiKeyPolicyVersion(id: ShopAiKeyRouteId, route: ModelRoute, outputCap?: number, profiles: Profiles = shopAiKeyProfiles): string {
+  const config = [id, profiles[route.primary], route.fallback && profiles[route.fallback], outputCap];
   return 'shopv1-' + createHash('sha256').update(JSON.stringify(config)).digest('hex').slice(0, 24);
 }

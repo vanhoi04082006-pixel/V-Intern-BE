@@ -9,7 +9,7 @@ export async function assertReviewerScope(
   task: Pick<Task, "projectId" | "sprintId">,
   actorId: string,
 ): Promise<void> {
-  if (await permissions.hasRole(actorId, "admin")) return;
+  if (await permissions.hasRole(actorId, "admin",em)) return;
   const projects: Array<{ mentorId: string | null }> = await em.query(
     "SELECT mentorId FROM projects WHERE id=@0",
     [task.projectId],

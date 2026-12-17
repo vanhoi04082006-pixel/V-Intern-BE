@@ -1,0 +1,20 @@
+{
+  "transferId": "<fresh UUID>",
+  "mode": "smb3",
+  "exportReceipt": "<project>/backups/exports/<export UUID>.export.json",
+  "target": {
+    "directory": "\\\\backup-server.example.internal\\VInternArchive\\production",
+    "allowedServers": [
+      "backup-server.example.internal"
+    ],
+    "markerSha256": "<trusted target marker SHA-256 provisioned on backup host>"
+  },
+  "powerShell": {
+    "path": "<existing shared PowerShell 7>/pwsh.exe",
+    "sha256": "<trusted SHA-256>"
+  },
+  "receiptDirectory": "<project>/backups/transfers",
+  "maxCiphertextBytes": 269549568,
+  "timeoutMs": 600000,
+  "expectedExportReceiptHash": "<trusted SHA-256 retained directly after the authorized export>"
+}

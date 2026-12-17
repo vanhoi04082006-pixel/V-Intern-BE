@@ -26,6 +26,9 @@ import { RecruitmentService, toResultResponse } from './recruitment.service';
 import { CareerRolesService } from '../career-roles/career-roles.service';
 import { calculateOverallScore, classifyRecruitmentScore, decideRecruitment } from './scoring';
 import { validateRoleAwareRecruitmentEvaluation } from './recommendation-policy';
+import { recruitmentEvaluationOutputSchema } from '../ai/evaluation-schema';
+import { nextEvaluationStartedAt, ownsEvaluation } from './interview-evaluation-lease';
+import { beginEvaluationAttempt, finishEvaluationAttempt, linkEvaluationRun, assertEvaluationAttempt } from './interview-evaluation-journal';
 
 /**
  * Evaluation orchestration (Phase 4, spec 34-40/70).
@@ -83,9 +86,10 @@ export class RecruitmentEvaluationService {
       }
       if (session.status === 'submitted' || session.status === 'evaluation_failed') {
         session.status = 'evaluating';
-        session.evaluationStartedAt = new Date();
+        session.evaluationStartedAt = nextEvaluationStartedAt(session.evaluationStartedAt);
         await em.save(session);
-        return { state: 'claimed' as const, session };
+        const attempt = await beginEvaluationAttempt(em, session);
+        return { state: 'claimed' as const, session, attempt };
       }
       return { state: 'invalid' as const, session };
     });
@@ -110,6 +114,7 @@ export class RecruitmentEvaluationService {
     }
 
     const session = claimed.session;
+    const attempt = claimed.attempt;
 
     // ── Step 2: build the prompt payload from SNAPSHOTS + answers ────────
     const questions = await this.dataSource
@@ -162,6 +167,10 @@ export class RecruitmentEvaluationService {
       const aiResult = await this.aiService.generateStructuredWithRun<RecruitmentEvaluationData>({
         feature: RECRUITMENT_EVALUATION_TASK,
         intentId: session.id,
+        businessJobId: session.id,
+        businessAttemptId: attempt.id,
+        onRunPersisted: id => linkEvaluationRun(this.dataSource, attempt, id),
+        beforeDispatch: () => this.dataSource.transaction(em => assertEvaluationAttempt(em, attempt)),
         userId: session.userId,
         resourceType: 'interview_session',
         resourceId: session.id,
@@ -171,17 +180,21 @@ export class RecruitmentEvaluationService {
           systemPrompt: buildRecruitmentSystemPrompt(session.roleCode, available, roleLabel, Boolean(cvFacts?.length)),
           input: { ...input, cvFacts, careerCatalog: available.map(({ code, label, version, requiredSkills }) => ({ code, label, version, requiredSkills })) },
           schemaName: 'RecruitmentEvaluation',
+          outputSchema: recruitmentEvaluationOutputSchema(session.questionCount === 10),
           validate: (raw) => validateRoleAwareRecruitmentEvaluation(raw, { roleCode: session.roleCode, detailed: session.questionCount === 10, answers: payloadAnswers, availableRoles: available, cvFacts }),
           modelOptions: { temperature: 0.2, maxOutputTokens: 4096 },
         },
       });
       evaluation = aiResult.data;
       runId = aiResult.run.id;
+      // A checkpoint may return an already-persisted final run; retain that
+      // relationship without claiming another inference was dispatched.
+      await linkEvaluationRun(this.dataSource, attempt, runId);
       model = aiResult.result.model;
     } catch (err) {
       // spec 39: honest failure — no invented scores, no auto-fail.
       const code = aiErrorCode(err);
-      await this.markEvaluationFailed(session);
+      await this.markEvaluationFailed(session, code);
       throw new ServiceUnavailableException({
         statusCode: 503,
         code,
@@ -200,7 +213,7 @@ export class RecruitmentEvaluationService {
     return this.dataSource.getRepository(RecruitmentResult).findOne({ where: { sessionId } });
   }
 
-  private async markEvaluationFailed(session: InterviewSession): Promise<void> {
+  private async markEvaluationFailed(session: InterviewSession, code = 'AI_EVALUATION_FAILED'): Promise<void> {
     await this.dataSource.transaction(async (em) => {
       const current = await em
         .getRepository(InterviewSession)
@@ -208,7 +221,8 @@ export class RecruitmentEvaluationService {
         .setLock('pessimistic_write')
         .where('s.id = :id', { id: session.id })
         .getOne();
-      if (current && current.status === 'evaluating') {
+      if (current && ownsEvaluation(current, session)) {
+        await finishEvaluationAttempt(em, current, 'failed', code);
         current.status = 'evaluation_failed';
         await em.save(current);
       }
@@ -241,7 +255,7 @@ export class RecruitmentEvaluationService {
         .setLock('pessimistic_write')
         .where('s.id = :id', { id: session.id })
         .getOne();
-      if (!locked || locked.status !== 'evaluating') {
+      if (!locked || !ownsEvaluation(locked, session)) {
         // Lost the race to a retry — return the authoritative row.
         const existing = await this.findResult(session.id);
         if (existing) return existing;
@@ -267,6 +281,7 @@ export class RecruitmentEvaluationService {
       }
 
       await this.aiService.guardDomainCommit?.(em,runId);
+      await finishEvaluationAttempt(em, locked, 'completed', null, true);
       const resultRow = em.create(RecruitmentResult, {
         profileId: profile.id,
         sessionId: locked.id,

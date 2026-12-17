@@ -206,6 +206,6 @@ export class RecruitmentController {
   @RequirePermissions('recruitment.view')
   @ApiOperation({ summary: 'One candidate recruitment status (read-only)' })
   async candidate(@Param('userId', ParseUUIDPipe) userId: string, @CurrentUser('userId') actor: string) {
-    return this.recruitmentService.getCandidateProfile(userId, actor);
+    return this.recruitmentService.getCandidateDossier(userId, actor);
   }
 }

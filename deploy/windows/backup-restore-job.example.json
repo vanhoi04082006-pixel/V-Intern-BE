@@ -1,0 +1,31 @@
+{
+  "jobId": "<new UUID for one isolated restore drill>",
+  "envelope": "<project>/backups/encrypted/<export UUID>.vix",
+  "expectedEnvelopeSha256": "<trusted independently retained encrypted SHA-256>",
+  "expectedManifestSha256": "<trusted independently retained manifest SHA-256>",
+  "encryptionKeyFile": "<project>/private/transport-key.bin",
+  "bundleKeyFile": "<project>/private/bundle-key.bin",
+  "outputDirectory": "<project>/dr",
+  "receiptDirectory": "<project>/dr-receipts",
+  "expectedBackupSha256": "<trusted SQL BAK SHA-256>",
+  "expectedSourceDatabase": "<original application database>",
+  "maxPlaintextBytes": 268435456,
+  "maxCiphertextBytes": 268435456,
+  "timeoutMs": 600000,
+  "sql": {
+    "serverInstance": ".\\SQLEXPRESS",
+    "database": "VIntern_RestoreTest_<numeric timestamp>_<numeric sequence>",
+    "trustServerCertificate": false,
+    "powerShell": {"path": "<boot-volume>/Program Files/PowerShell/7/pwsh.exe", "sha256": "<trusted runtime SHA-256>"},
+    "script": {"path": "<release>/deploy/windows/Backup-VInternSql.ps1", "sha256": "<trusted release SHA-256>"},
+    "budget": {"path": "<release>/deploy/windows/SqlBackupBudget.psm1", "sha256": "<trusted release SHA-256>"},
+    "storage": {"path": "<release>/deploy/windows/Use-ReleaseStorage.ps1", "sha256": "<trusted release SHA-256>"}
+  },
+  "cv": {
+    "relativeDirectory": "uploads",
+    "readerScriptSha256": "<trusted release Read-VInternRestoreCvReferences.ps1 SHA-256>",
+    "pageSize": 250,
+    "maxReferences": 100000,
+    "maxTotalFileBytes": 268435456
+  }
+}

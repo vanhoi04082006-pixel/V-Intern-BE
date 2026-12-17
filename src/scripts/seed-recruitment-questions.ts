@@ -1,3 +1,4 @@
+import { writeCliLine } from './cli-output';
 import 'reflect-metadata';
 import 'dotenv/config';
 import { DataSource } from 'typeorm';
@@ -33,7 +34,7 @@ async function main(): Promise<void> {
   try {
     await ds.initialize();
     const result = await ensureRecruitmentQuestions(ds);
-    console.log(
+    writeCliLine(
       `[seed:recruitment] inserted=${result.inserted} totalPerRole=${JSON.stringify(result.totalPerRole)}`,
     );
     process.exit(0);

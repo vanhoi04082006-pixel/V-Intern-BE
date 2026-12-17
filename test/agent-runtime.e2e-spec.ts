@@ -20,7 +20,10 @@ import { AiService } from '../src/ai/ai.service';
 import { AiProviderError } from '../src/ai/ai-errors';
 import { fork } from 'child_process';
 import { join } from 'path';
+import { DomainWorkers } from '../src/operations/domain-workers.service';
+import { DomainWorkerOperations } from '../src/operations/domain-worker-operations.service';
 let db: DataSource, state: AgentStateStore, runtime: AgentRuntimeService, admin: string, other: string, student: string;
+let permissions: PermissionsService;
 const model = jest.fn();
 const decision = { action: 'tool', toolName: 'career_role', query: '', answer: '', citationIds: [], insufficientEvidence: false };
 const answer = { action: 'final', toolName: 'none', query: '', answer: 'Chưa có tài liệu phù hợp để kết luận.', citationIds: [], insufficientEvidence: true };
@@ -28,7 +31,7 @@ beforeAll(async () => {
   const database = process.env.E2E_DB_NAME ?? '';
   if (!/^VIntern_E2E_(?:G1_\d+|CI_\d+_\d+)$/.test(database) || source.options.type !== 'mssql') throw Error('Disposable G1 SQL required.');
   db = new DataSource({ ...source.options, database, synchronize: false, logging: false }); await db.initialize(); await db.runMigrations({ transaction: 'all' }); await ensureRbac(db);
-  const permissions = new PermissionsService(db.getRepository(UserRole), db.getRepository(GroupMember), db.getRepository(GroupRole), db.getRepository(Role), db.getRepository(RolePermission), db.getRepository(Permission));
+  permissions = new PermissionsService(db.getRepository(UserRole), db.getRepository(GroupMember), db.getRepository(GroupRole), db.getRepository(Role), db.getRepository(RolePermission), db.getRepository(Permission));
   const actors: string[] = [];
   for (const roleCode of ['admin', 'admin', 'intern']) {
     const id = randomUUID(), role = await db.getRepository(Role).findOneByOrFail({ code: roleCode });
@@ -44,6 +47,29 @@ beforeEach(() => model.mockReset().mockImplementation(async ({ request }: { requ
   data: request.validate(request.input.observations.length ? answer : decision), result: { inputTokens: 20, outputTokens: 10, model: 'gemini-selected-by-admin', latencyMs: 123 }, run: { id: randomUUID() },
 })));
 const start = () => runtime.create(admin, { requestId: randomUUID(), question: 'Giải thích Git dựa trên tài liệu.' });
+it('persists paused knowledge jobs across a new runtime, keeps cancellation/expiry and resumes the graph exactly once', async () => {
+  const operations = new DomainWorkerOperations(db, permissions);
+  await operations.command(admin, { action: 'pause', queue: 'knowledge_recovery', version: 0, requestId: randomUUID() });
+  const run = await start(); expect(run).toMatchObject({ status: 'queued', attempts: 0, waitingForWorkerControl: true });
+  await expect(runtime.execute(admin, run.id)).rejects.toThrow('AGENT_WORKER_PAUSED');
+  const config = new ConfigService({ NODE_ENV: 'test', AGENT_LANGSMITH_ENABLED: 'false' });
+  const controls = new DomainWorkers(db, config);
+  const replacement = new AgentRuntimeService(state, new KnowledgeAgentTools(state, new KnowledgeRetrievalService(db, permissions)), { generateStructuredWithRun: model, routingPolicy: () => undefined } as unknown as AiService, new AgentTelemetry(state, config), config, controls);
+  try {
+    await replacement.recover(); expect(model).not.toHaveBeenCalled();
+    await expect(state.claim(run.id, 60000, false, controls)).rejects.toThrow('AGENT_WORKER_PAUSED');
+    expect(await state.get(admin, run.id)).toMatchObject({ status: 'queued', attempts: 0 });
+    await expect(replacement.assertWorkerAvailable()).rejects.toThrow('AGENT_WORKER_PAUSED');
+    const cancelled = await start(); await replacement.cancel(admin, cancelled.id); expect((await replacement.get(admin, cancelled.id)).status).toBe('cancelled');
+    const expired = await start(); await db.query('UPDATE agent_runs SET deadlineAt=DATEADD(second,-1,SYSUTCDATETIME()) WHERE id=@0', [expired.id]);
+    await replacement.recover(); expect(await replacement.get(admin, expired.id)).toMatchObject({ status: 'failed', errorCode: 'AGENT_RUN_EXPIRED', attempts: 0 });
+    await operations.command(admin, { action: 'resume', queue: 'knowledge_recovery', version: 1, requestId: randomUUID() });
+    await replacement.execute(admin, run.id); await replacement.recover();
+    expect(await replacement.get(admin, run.id)).toMatchObject({ status: 'succeeded', attempts: 1 });
+    expect((await db.query('SELECT COUNT(*) n FROM agent_tool_receipts WHERE runId=@0', [run.id]))[0].n).toBe(1);
+    expect((await db.query("SELECT COUNT(*) n FROM audit_logs WHERE action='domain.worker.control' AND targetId='knowledge_recovery'"))[0].n).toBe(2);
+  } finally { await replacement.onModuleDestroy(); }
+});
 it('completes an actual durable graph, stores safe events and reuses an idempotent request', async () => {
   const input = { requestId: randomUUID(), question: 'Giải thích Git dựa trên tài liệu.' };
   const run = await runtime.create(admin, input); await runtime.execute(admin, run.id);

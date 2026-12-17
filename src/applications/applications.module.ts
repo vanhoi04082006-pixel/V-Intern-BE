@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { DomainOperationsModule } from '../operations/domain-operations.module';
 import { CommunicationsModule } from "../communications/communications.module";
 import { RbacModule } from "../rbac/rbac.module";
 import { AiModule } from "../ai/ai.module";
@@ -15,9 +16,11 @@ import { ApplicationsService } from "./applications.service";
 import { CvStorage } from "./cv-storage";
 import { CvScreeningService } from "./cv-screening.service";
 import { RecruitmentRoundsService } from "./recruitment-rounds.service";
+import { CvProcessingMonitor } from './cv-processing-monitor.service';
+import { CvProcessingMonitorController } from './cv-processing-monitor.controller';
 @Module({
-  imports: [CommunicationsModule, RbacModule, AiModule, RecruitmentModule],
-  controllers: [ApplicationsController, RecruitmentRoundsController],
+  imports: [DomainOperationsModule, CommunicationsModule, RbacModule, AiModule, RecruitmentModule],
+  controllers: [ApplicationsController, RecruitmentRoundsController,CvProcessingMonitorController],
   providers: [
     ApplicationsService,
     CvStorage,
@@ -27,6 +30,7 @@ import { RecruitmentRoundsService } from "./recruitment-rounds.service";
     InterviewBookingsService,
     ApplicationWorkflow,
     ApplicationCredentialRecovery,
+    CvProcessingMonitor,
   ],
   exports: [ApplicationsService, CvStorage],
 })

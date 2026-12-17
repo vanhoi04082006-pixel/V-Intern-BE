@@ -3,6 +3,9 @@ import { randomUUID } from "node:crypto";
 import { DataSource } from "typeorm";
 import { AuditLog } from "../audit/entities/audit-log.entity";
 import { notifyInTransaction } from "../common/utils/notify";
+import { ConfigService } from '@nestjs/config';
+import { DomainWorkers } from '../operations/domain-workers.service';
+import { finishRepositoryAccessAttempt,recordRepositoryAccessClaim } from './repository-access-history';
 export interface RepositoryAccessJob {
   id: string;
   sessionId: string;
@@ -18,10 +21,13 @@ export interface GrantObservation {
 }
 @Injectable()
 export class RepositoryAccessQueue {
-  constructor(private readonly db: DataSource) {}
+  constructor(private readonly db: DataSource,readonly workers:DomainWorkers=new DomainWorkers(db,new ConfigService()),private readonly config:ConfigService=new ConfigService()) {
+    this.workers.register('repository_access',this.config.get('NODE_ENV')!=='test'&&this.config.get('REPOSITORY_ACCESS_WORKER_ENABLED','true')==='true',1);
+  }
   async claim(
     sessionId: string | null = null,
   ): Promise<RepositoryAccessJob | null> {
+    if(!await this.workers.canPoll('repository_access'))return null;
     const [candidate]: Array<{ id: string; sessionId: string }> =
       await this.db.query(
         `SELECT TOP(1) id,sessionId FROM repository_access_jobs
@@ -30,16 +36,33 @@ export class RepositoryAccessQueue {
       );
     if (!candidate) return null;
     return this.db.transaction(async (em) => {
+      if(!await this.workers.beforeClaim(em,'repository_access'))return null;
       await em.query(
         "SELECT id FROM internship_sessions WITH(UPDLOCK,HOLDLOCK) WHERE id=@0",
         [candidate.sessionId],
       );
-      const [job]: RepositoryAccessJob[] = await em.query(
+      const [job]: Array<RepositoryAccessJob&{priorLeaseToken:string|null}> = await em.query(
         `UPDATE repository_access_jobs WITH(UPDLOCK,HOLDLOCK) SET status='leased',leaseToken=@1,leaseUntil=DATEADD(minute,5,SYSUTCDATETIME()),attempts=attempts+1,updatedAt=SYSUTCDATETIME()
-        OUTPUT INSERTED.* WHERE id=@0 AND nextAttemptAt<=SYSUTCDATETIME() AND (status IN('pending','retry','waiting_user') OR (status='leased' AND leaseUntil<SYSUTCDATETIME()))`,
+        OUTPUT INSERTED.*,deleted.leaseToken priorLeaseToken WHERE id=@0 AND nextAttemptAt<=SYSUTCDATETIME() AND (status IN('pending','retry','waiting_user') OR (status='leased' AND leaseUntil<SYSUTCDATETIME()))`,
         [candidate.id, randomUUID()],
       );
-      return job ?? null;
+      if(!job)return null;
+      const {priorLeaseToken,...owned}=job;
+      await recordRepositoryAccessClaim(em,owned,priorLeaseToken);
+      return owned;
+    });
+  }
+  /** Renew only live ownership. Never revive an expired job/member lease. */
+  async renew(job:RepositoryAccessJob){
+    return this.db.transaction(async em=>{
+      await em.query('SELECT id FROM internship_sessions WITH(UPDLOCK,HOLDLOCK) WHERE id=@0',[job.sessionId]);
+      const [owned]=await em.query("SELECT id FROM repository_access_jobs WITH(UPDLOCK,HOLDLOCK) WHERE id=@0 AND status='leased' AND leaseToken=@1 AND leaseUntil>SYSUTCDATETIME()",[job.id,job.leaseToken]);
+      if(!owned)return false;
+      const [member]=await em.query('SELECT leaseToken,CASE WHEN leaseUntil>SYSUTCDATETIME() THEN 1 ELSE 0 END live FROM session_repo_members WITH(UPDLOCK,HOLDLOCK) WHERE sessionId=@0 AND userId=@1',[job.sessionId,job.userId]);
+      if(String(member?.leaseToken).toLowerCase()===job.leaseToken.toLowerCase()&&!member.live)return false;
+      await em.query("UPDATE repository_access_jobs SET leaseUntil=DATEADD(minute,5,SYSUTCDATETIME()) WHERE id=@0 AND status='leased' AND leaseToken=@1 AND leaseUntil>SYSUTCDATETIME()",[job.id,job.leaseToken]);
+      await em.query('UPDATE session_repo_members SET leaseUntil=DATEADD(minute,5,SYSUTCDATETIME()) WHERE sessionId=@0 AND userId=@1 AND leaseToken=@2 AND leaseUntil>SYSUTCDATETIME()',[job.sessionId,job.userId,job.leaseToken]);
+      return true;
     });
   }
   async memberLease(job: RepositoryAccessJob): Promise<boolean> {
@@ -122,6 +145,7 @@ export class RepositoryAccessQueue {
           undoAttempt ? 1 : 0,
         ],
       );
+      await finishRepositoryAccessAttempt(em,job,status,code,effect);
       await em.insert(AuditLog, {
         actorId: null,
         action: "github.repository_access." + status,

@@ -18,9 +18,13 @@ import { TemplatesModule } from '../templates/templates.module';
 import { AiGenerationBatch } from './entities/ai-generation-batch.entity';
 import { AiGenerationController } from './ai-generation.controller';
 import { AiGenerationService } from './ai-generation.service';
+import { DomainOperationsModule } from '../operations/domain-operations.module';
+import { PlanningJobOperations } from './planning-job-operations.service';
+import { PlanningJobOperationsController } from './planning-job-operations.controller';
 
 @Module({
   imports: [
+    DomainOperationsModule,
     AiModule,
     AuditModule,
     RbacModule,
@@ -40,8 +44,8 @@ import { AiGenerationService } from './ai-generation.service';
       SessionMilestone,
     ]),
   ],
-  controllers: [AiGenerationController],
-  providers: [AiGenerationService],
+  controllers: [AiGenerationController,PlanningJobOperationsController],
+  providers: [AiGenerationService,PlanningJobOperations],
   exports: [AiGenerationService],
 })
 export class AiGenerationModule {}

@@ -301,6 +301,22 @@ describe('Phase 5 KPI + virtual salary + certificates e2e (spec 82-87)', () => {
     // is exactly the Phase 4 lifecycle doing its job.
   });
 
+  it('validates admin certificate and KPI lists with default and explicit pagination', async () => {
+    const cases = [
+      { path: '/api/v1/certificates', filters: { status: 'issued', userId: k1Id } },
+      { path: '/api/v1/kpi-periods', filters: { status: 'draft' } },
+    ];
+    for (const { path, filters } of cases) {
+      const list = () => request(apiBase()).get(path).set('Authorization', `Bearer ${admin}`);
+      const defaults = await list().expect(200);
+      expect(defaults.body).toMatchObject({ items: expect.any(Array), total: expect.any(Number) });
+      const filtered = await list().query({ ...filters, page: 1, pageSize: 1 }).expect(200);
+      expect(filtered.body.items.length).toBeLessThanOrEqual(1);
+      await list().query({ page: 0 }).expect(400);
+      await list().query({ status: 'unknown' }).expect(400);
+    }
+  });
+
   it('KPI source facts: k1 delivery 80 + quality 90 + NO due dates; k3 task rate + timeliness; k2 nothing', async () => {
     // k1: SP 8/10 done (80), no due dates anywhere → timeliness unavailable
     // Independent fixture tasks need no serial HTTP round trips. Keep every

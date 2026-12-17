@@ -5,10 +5,21 @@ import { PermissionsService } from '../../rbac/permissions.service';
 import { AI_PROMPT_REGISTRY } from '../evaluation/prompt-registry';
 import { STRUCTURED_CANDIDATES } from '../execution/execution-strategy';
 import {SafeAgentEventOutbox} from '../../agents/telemetry/safe-agent-event.outbox';
+import { localAiOverview, changeLocalAiControl } from './local-ai-operations';
+import { workflowJobs } from './workflow-jobs';
+import { localInferenceJobs } from './local-ai-jobs';
+import { LOCAL_MODEL_KEYS,readLocalPolicy,saveLocalPolicy,checkLocalPolicyModel } from './local-ai-policy';
 
 @Injectable()
 export class AiOperationsService {
  constructor(private readonly db:DataSource,private readonly config:ConfigService,private readonly permissions:PermissionsService,@Optional()private readonly outbox?:SafeAgentEventOutbox){}
+ async local(actor:string){if(!await this.permissions.hasRole(actor,'admin'))throw new ForbiddenException();return localAiOverview(this.db,this.config);}
+ async localJobs(actor:string,query:unknown){if(!await this.permissions.hasRole(actor,'admin'))throw new ForbiddenException();return localInferenceJobs(this.db,query);}
+ async controlLocal(actor:string,input:unknown){if(!await this.permissions.hasRole(actor,'admin'))throw new ForbiddenException();return changeLocalAiControl(this.db,actor,input);}
+ async jobs(actor:string,query:unknown){if(!await this.permissions.hasRole(actor,'admin'))throw new ForbiddenException();return workflowJobs(this.db,query);}
+ async configuration(actor:string){if(!await this.permissions.hasRole(actor,'admin'))throw new ForbiddenException();return {...await readLocalPolicy(this.db,this.config),activeVersion:Number(this.config.get('LOCAL_AI_POLICY_VERSION',0)),selectedProvider:this.config.get('AI_PROVIDER',''),modelKeys:LOCAL_MODEL_KEYS,appliesAfterRestart:true};}
+ async saveConfiguration(actor:string,input:unknown){if(!await this.permissions.hasRole(actor,'admin'))throw new ForbiddenException();return saveLocalPolicy(this.db,this.config,actor,input);}
+ async checkConfigurationModel(actor:string,input:unknown){if(!await this.permissions.hasRole(actor,'admin'))throw new ForbiddenException();return checkLocalPolicyModel(this.config,input);}
  async overview(actor:string){
   if(!await this.permissions.hasRole(actor,'admin'))throw new ForbiddenException('AI operations is restricted to administrators.');
   const provider=this.config.get<string>('AI_PROVIDER','').trim().toLowerCase(),mode=this.config.get<string>('AI_EXECUTION_MODE','off');
@@ -23,7 +34,7 @@ export class AiOperationsService {
   }
   let telemetry:unknown={status:'disabled'};
   if(this.outbox?.enabled){const [counts]=await this.db.query("SELECT SUM(CASE WHEN exportStatus IN('pending','leased') THEN 1 ELSE 0 END) pending,SUM(CASE WHEN exportStatus='dead' THEN 1 ELSE 0 END) deadLetters,MAX(CASE WHEN exportStatus IN('pending','leased') THEN DATEDIFF_BIG(millisecond,createdAt,SYSUTCDATETIME()) ELSE NULL END) oldestLagMs FROM agent_events");telemetry={status:'enabled',...counts,process:this.outbox.metrics.snapshot()};}
-  return {windowDays:7,telemetry,provider:{configured:Boolean(provider),name:['gemini','shopaikey'].includes(provider)?provider:null,credentialsPresent:Boolean(this.config.get(provider==='shopaikey'?'SHOPAIKEY_API_KEY':'AI_API_KEY')),capabilityStatus:'not_runtime_verified',lastVerifiedAt:null},
+  return {windowDays:7,telemetry,provider:{configured:Boolean(provider),name:['gemini','shopaikey','ollama','mock'].includes(provider)?provider:null,simulated:provider==='mock',credentialsRequired:!['ollama','mock'].includes(provider),credentialsPresent:provider==='mock'?this.config.get('AI_MOCK_ENABLED')==='true':provider==='ollama'?Boolean(this.config.get('OLLAMA_MODEL')):Boolean(this.config.get(provider==='shopaikey'?'SHOPAIKEY_API_KEY':'AI_API_KEY')),capabilityStatus:'not_runtime_verified',lastVerifiedAt:null},
    liveness:'handled_by_health',applicationReadiness:'sql_query_completed',aiState:provider?'configured_not_qualified':'unconfigured',executionMode:mode,runs,latency:latency[0]??{p50Ms:null,p95Ms:null,p99Ms:null},
    byFeature:byFeature.filter(r=>typeof r.feature==='string'&&/^[a-zA-Z0-9._-]{1,64}$/.test(r.feature)),agents,budget,
    strategies:{candidates:[...STRUCTURED_CANDIDATES],approvalRequired:true},promptRegistryEntries:AI_PROMPT_REGISTRY.length,streaming:false,timeToFirstTokenMs:null};

@@ -1,0 +1,17 @@
+# Optional interview speech on Windows
+
+Merge selected settings from `interview-speech.template` in the packaged release into the private API environment. The repository source is `interview-speech.env.example`. Meeting and speech are off by default and are enabled through API runtime settings.
+
+The implemented ports support whisper.cpp HTTP `/health` and `/inference`, and Piper HTTP `/info` and `/synthesize`. Install and qualify these native runtimes separately on the target host. Choose compatible runtime/model versions, Vietnamese/English voices and measured concurrency there. Configure their service startup, listening addresses, resource limits, authentication and TLS as appropriate for that host. Do not expose raw model/speech ports publicly.
+
+Enable the intended providers and set their base origins, then opt in with `INTERVIEW_MEETING_ENABLED=true`. Remote origins require HTTPS and explicit allowed private CIDRs; connection-time DNS/IP checks still apply. The provider follows no redirects and has no Cloud/Mock fallback. An optional configured model label is not an observed identity or a quality result.
+
+Browser signals are optional. After applying migration `1797309900000`, set `INTERVIEW_MEETING_SIGNALS_ENABLED=true` only where the feature is needed and keep `INTERVIEW_MEETING_SIGNAL_RETENTION_ENABLED=true` on deployments that have collected signals, including after collection is disabled. The candidate opts in for the current room version. The service stores tab, focus and reconnect metadata with client and server timestamps. Admin reads through the evaluation history are audited, and signal metadata is excluded from scoring. The timeline hides events after seven days. The retention worker deletes up to 1,000 expired rows per minute when enabled. Verify expiry cleanup and the Admin audit in isolated qualification before enabling collection in Production.
+
+`Test-VInternRelease.ps1` validates provider and meeting settings, upload and output limits, and timeouts. Configured speech requires the release's compiled provider and transport modules with verified artifact hashes. PowerShell checks the format of credentials locally. A bounded Node process runs the released validators for the remaining configuration with a minimal environment. The report shows `configuration_validated` for this static check. Connectivity and speech quality need separate tests.
+
+The API's owned `/meeting/speech-capabilities` endpoint performs bounded health checks with a short cache. Test this after starting the intended isolated/target API, then run the audio/workflow qualification before accepting real interviews. Health alone does not prove Vietnamese recognition, pronunciation, response time, native cancellation or physical model concurrency.
+
+Logical speech leases, per-worker limits and HTTP memory slots are different controls. Size each from actual target measurements. The browser records at most180 seconds per answer, sends a validated WAV and asks the candidate to check the persisted transcript before submitting. A technical audio failure keeps the text fallback and never becomes an automatic hiring rejection. Camera preview is local, optional and unrecorded; supervision/evidence is a separate incomplete feature.
+
+Development evidence and its current limitations are in `docs/development-qualification/INTERVIEW_MEETING_UI.md` and `INTERVIEW_SPEECH_PROCESSING.md`. Do not treat this procedure or a syntax check as functional, real-hardware or production acceptance.

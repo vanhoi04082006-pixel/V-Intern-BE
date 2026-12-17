@@ -10,13 +10,14 @@ import { PermissionsService } from '../rbac/permissions.service';
 import { RbacModule } from '../rbac/rbac.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { LearningAlertsService } from '../notifications/learning-alerts.service';
+import { RunnerConnectivityService } from './runner-connectivity.service';
 class RepositoryQuery extends PaginationQueryDto {
   @IsOptional() @IsIn(['ready', 'failed', 'provisioning', 'not_configured']) status?: string;
   @IsOptional() @IsString() @MaxLength(100) search?: string;
 }
 @Injectable()
 class AdminSystemService {
-  constructor(private readonly db: DataSource, private readonly config: ConfigService, private readonly permissions: PermissionsService, private readonly alerts: LearningAlertsService) {}
+  constructor(private readonly db: DataSource, private readonly config: ConfigService, private readonly permissions: PermissionsService, private readonly alerts: LearningAlertsService, private readonly runnerConnectivity: RunnerConnectivityService) {}
   private async authorize(actor: string) { if (!await this.permissions.hasRole(actor, 'admin')) throw new ForbiddenException('Administrator access required.'); }
   async status(actor: string) {
     await this.authorize(actor);
@@ -37,9 +38,10 @@ class AdminSystemService {
       if (!suites || typeof suites !== 'object' || Array.isArray(suites)) throw Error();
       for (const item of Object.values(suites)) { if (!item || typeof item !== 'object' || typeof item.id !== 'string' || typeof item.digest !== 'string' || !/^[0-9a-f]{64}$/i.test(item.digest)) throw Error(); sealedSuites++; }
     } catch { suiteConfigValid = false; sealedSuites = 0; }
+    const connection = await this.runnerConnectivity.check();
     return { checkedAt: new Date(), database: { status: 'reachable', latencyMs: latency }, counts, aiLast24Hours: ai, learningAlerts: this.alerts.status(),
       integrations: { github: { configured: oauth.every(has), missing: oauth.filter(key => !has(key)) }, webhook: { configured: has('GITHUB_WEBHOOK_URL') && this.config.get<string>('GITHUB_WEBHOOK_SECRET', '').length >= 32 },
-        runner: { configured: runner.every(has), missing: runner.filter(key => !has(key)), sealedSuites, suiteConfigValid, connectivity: 'not_probed' } } };
+        runner: { configured: runner.every(has), missing: runner.filter(key => !has(key)), sealedSuites, suiteConfigValid, ...connection } } };
   }
   async repositories(actor: string, q: RepositoryQuery) {
     await this.authorize(actor);
@@ -80,5 +82,5 @@ class AdminSystemController {
   @Get('contracts') contracts(@CurrentUser('userId') actor: string) { return this.system.contracts(actor); }
   @Post('contracts/validate') validate(@CurrentUser('userId') actor: string, @Body() dto: ContractDraftDto) { return this.system.validateContracts(actor, dto); }
 }
-@Module({ imports: [RbacModule, NotificationsModule], controllers: [AdminSystemController], providers: [AdminSystemService] })
+@Module({ imports: [RbacModule, NotificationsModule], controllers: [AdminSystemController], providers: [AdminSystemService, RunnerConnectivityService] })
 export class AdminSystemModule {}

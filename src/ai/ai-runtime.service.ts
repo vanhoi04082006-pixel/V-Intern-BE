@@ -18,12 +18,12 @@ export class AiRuntimeService {
   async get(actor: string) {
     await this.authorize(actor);
     const provider = this.config.get<string>('AI_PROVIDER', '').trim().toLowerCase() || null;
-    return { ...await this.effective(), provider, credentialsConfigured: Boolean(this.config.get(provider === 'shopaikey' ? 'SHOPAIKEY_API_KEY' : 'AI_API_KEY')), appliesTo: provider === 'shopaikey' ? [] : ['interviewer', 'interview-evaluator', 'planner', 'mentor', 'code-review', 'evaluation-assistance', 'recommendations'] };
+    return { ...await this.effective(), provider, credentialsConfigured: provider === 'ollama' ? Boolean(this.config.get('OLLAMA_MODEL')) : Boolean(this.config.get(provider === 'shopaikey' ? 'SHOPAIKEY_API_KEY' : 'AI_API_KEY')), appliesTo: ['shopaikey','ollama'].includes(provider ?? '') ? [] : ['interviewer', 'interview-evaluator', 'planner', 'mentor', 'code-review', 'evaluation-assistance', 'recommendations'] };
   }
   async update(actor: string, raw: unknown) {
     await this.authorize(actor);
-    if (this.config.get<string>('AI_PROVIDER', '').trim().toLowerCase() === 'shopaikey') {
-      throw new ConflictException({ code: 'AI_CONFIG_MANAGED_BY_DEPLOYMENT', message: 'ShopAIKey dùng cấu hình model theo agent của môi trường triển khai.' });
+    if (['shopaikey','ollama','mock'].includes(this.config.get<string>('AI_PROVIDER', '').trim().toLowerCase())) {
+      throw new ConflictException({ code: 'AI_CONFIG_MANAGED_BY_DEPLOYMENT', message: 'Provider này dùng cấu hình model của môi trường triển khai.' });
     }
     const input = validateAiRuntimePolicy(raw);
     await this.db.transaction(async em => {

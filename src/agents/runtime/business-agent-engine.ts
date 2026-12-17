@@ -76,6 +76,10 @@ export class BusinessAgentEngine {
       params.resourceType,
       params.resourceId,
     );
+    const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+    if(params.businessJobId!==undefined&&(typeof params.businessJobId!=='string'||!uuid.test(params.businessJobId))||
+      params.businessAttemptId!==undefined&&(!params.businessJobId||typeof params.businessAttemptId!=='string'||!uuid.test(params.businessAttemptId)))throw new AgentRuntimeError('AGENT_INPUT_INVALID');
+    const businessCorrelation={...(params.businessJobId?{businessJobId:params.businessJobId.toLowerCase()}:{}),...(params.businessAttemptId?{businessAttemptId:params.businessAttemptId.toLowerCase()}:{} )};
     const contextHash = stateHash(
       JSON.stringify({
         task: params.request.task,
@@ -83,6 +87,7 @@ export class BusinessAgentEngine {
         input: params.request.input,
         schema: params.request.outputSchema ?? params.request.schemaName,
         options: params.request.modelOptions,
+        ...businessCorrelation,
         ...(params.execution?.strategy==='structured'?{strategy:'structured-v1'}:{}),
       }),
     );
@@ -108,6 +113,7 @@ export class BusinessAgentEngine {
         resourceId: params.resourceId,
         domainPromptVersion: params.promptVersion,
         contextHash,
+        ...businessCorrelation,
       },
     });
     if(params.execution)params.execution.agentId=definition.id;
@@ -206,6 +212,8 @@ export class BusinessAgentEngine {
           await reserve(input, 256);
           const result = await transport({
             feature: "agent.business.decision",
+            onRunPersisted:params.onRunPersisted,
+            beforeDispatch:params.beforeDispatch,
             userId: actor,
             resourceType: "agent_run",
             resourceId: row.id,

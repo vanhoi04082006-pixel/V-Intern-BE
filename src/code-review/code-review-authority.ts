@@ -16,7 +16,7 @@ export async function resolveCodeReviewActor(
   requestedBy: string,
 ): Promise<string> {
   const deny = (): never => { throw new CodeReviewAuthorityError(); };
-  const requester = await permissions.accessSnapshot(requestedBy);
+  const requester = await permissions.accessSnapshot(requestedBy,db);
   let actor = requestedBy;
   if (!requester.roles.has('admin') && !requester.roles.has('instructor')) {
     if (submission.internId.toLowerCase() !== requestedBy.toLowerCase()) deny();
@@ -24,7 +24,7 @@ export async function resolveCodeReviewActor(
     actor = project?.mentorId ?? deny();
   }
   const [user]: Array<{ status: string }> = await db.query('SELECT status FROM users WHERE id=@0', [actor]);
-  const access = await permissions.accessSnapshot(actor);
+  const access = await permissions.accessSnapshot(actor,db);
   if (user?.status !== 'active' || (!access.roles.has('admin') && !access.roles.has('instructor')) || !access.permissions.has('tasks.manage')) deny();
   try {
     await assertReviewerScope(db, permissions, task, actor);

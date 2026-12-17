@@ -82,10 +82,17 @@ export class ShopAiKeyProvider implements AiProvider {
 
   async generateStructured<T>(request: AiStructuredRequest<T>, signal?: AbortSignal): Promise<AiStructuredResult<T>> {
     if (request.document) throw new AiProviderError('request', 'This ShopAIKey adapter requires text input.', { retryable: false });
+    signal?.throwIfAborted();
+    await request.beforeDispatch?.();
+    signal?.throwIfAborted();
     const startedAt = Date.now();
+    const schema = request.outputSchema;
+    const requiresPromptJson = this.model === 'gpt-5.4-mini' && !schema;
     const response = await shopRequest(this.apiKey, this.timeoutMs, this.transport, '/chat/completions', {
       model: this.model,
-      messages: [{ role: 'system', content: request.systemPrompt }, { role: 'user', content: JSON.stringify(request.input) }],
+      messages: [{ role: 'system', content: requiresPromptJson
+        ? request.systemPrompt + '\nReturn only the requested JSON object. No markdown or surrounding text.'
+        : request.systemPrompt }, { role: 'user', content: JSON.stringify(request.input) }],
       ...(this.reasoningEffort ? {
         max_completion_tokens: request.modelOptions?.maxOutputTokens ?? 4096,
         reasoning_effort: this.reasoningEffort,
@@ -93,9 +100,8 @@ export class ShopAiKeyProvider implements AiProvider {
         max_tokens: request.modelOptions?.maxOutputTokens ?? 4096,
         ...(request.modelOptions?.temperature !== undefined && { temperature: request.modelOptions.temperature }),
       }),
-      response_format: request.outputSchema
-        ? { type: 'json_schema', json_schema: { name: request.schemaName.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64), schema: request.outputSchema } }
-        : { type: 'json_object' },
+      ...(schema ? { response_format: { type: 'json_schema', json_schema: { name: request.schemaName.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64), schema } } }
+        : !requiresPromptJson ? { response_format: { type: 'json_object' } } : {}),
       stream: false,
     }, signal) as ChatEnvelope | null;
     const reasoning = tokenCount(response?.usage?.completion_tokens_details?.reasoning_tokens);

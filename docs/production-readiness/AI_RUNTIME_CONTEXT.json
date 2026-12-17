@@ -1,0 +1,1000 @@
+{
+  "schemaVersion": 1,
+  "qualificationBatch": "production-readiness-20261203",
+  "verdict": "NOT_YET_QUALIFIED_FOR_PRODUCTION",
+  "taskCompletion": "Implementation/local qualification delivered; video, listed operations and production gates remain open",
+  "sourceSnapshot": [
+    {
+      "name": "V-INTERN-BE",
+      "commit": "acc3a0d19ad0c484a96a2bc85e98c2368a744b2b",
+      "branch": "codex/integration-readiness-20261203",
+      "workingTree": [
+        "M README.md",
+        " M src/admin/admin-system.module.ts",
+        " M src/ai/ai-provider.interface.ts",
+        " M src/ai/ai-runtime.service.ts",
+        " M src/ai/ai.module.ts",
+        " M src/ai/ai.service.spec.ts",
+        " M src/ai/ai.service.ts",
+        " M src/ai/operations/ai-operations.controller.ts",
+        " M src/ai/operations/ai-operations.service.ts",
+        " M src/app.module.ts",
+        " M src/applications/application-workflow.service.ts",
+        " M src/applications/applications.service.ts",
+        " M src/applications/cv-storage.spec.ts",
+        " M src/applications/cv-storage.ts",
+        " M src/database/data-source.ts",
+        " M src/health/health.controller.ts",
+        " M src/main.ts",
+        " M src/settings/settings.service.ts",
+        " M test/agent-telemetry-outbox.e2e-spec.ts",
+        " M test/question-bank.e2e-spec.ts",
+        "?? deploy/development-ai.env.example",
+        "?? deploy/local-ai.env.example",
+        "?? deploy/windows/",
+        "?? docs/production-readiness/",
+        "?? scripts/backup-local-sql.cjs",
+        "?? scripts/benchmark-ollama.cjs",
+        "?? scripts/check-local-ai.cjs",
+        "?? scripts/project-storage.cjs",
+        "?? scripts/qualify-cv-intake-load.cjs",
+        "?? scripts/qualify-e2e-isolated-suites.cjs",
+        "?? scripts/qualify-local-ai-metadata.cjs",
+        "?? scripts/qualify-local-ai-recovery.cjs",
+        "?? scripts/qualify-local-ai-runtime.cjs",
+        "?? scripts/qualify-mock-inference.cjs",
+        "?? scripts/start-local-ai-sandbox.cjs",
+        "?? src/admin/runner-connectivity.service.spec.ts",
+        "?? src/admin/runner-connectivity.service.ts",
+        "?? src/ai/ai.module.spec.ts",
+        "?? src/ai/execution/sql-local-admission.spec.ts",
+        "?? src/ai/execution/sql-local-admission.ts",
+        "?? src/ai/operations/local-ai-jobs.spec.ts",
+        "?? src/ai/operations/local-ai-jobs.ts",
+        "?? src/ai/operations/local-ai-operations.spec.ts",
+        "?? src/ai/operations/local-ai-operations.ts",
+        "?? src/ai/operations/local-ai-policy.spec.ts",
+        "?? src/ai/operations/local-ai-policy.ts",
+        "?? src/ai/operations/workflow-jobs.spec.ts",
+        "?? src/ai/operations/workflow-jobs.ts",
+        "?? src/ai/providers/mock.provider.spec.ts",
+        "?? src/ai/providers/mock.provider.ts",
+        "?? src/ai/providers/ollama-availability.spec.ts",
+        "?? src/ai/providers/ollama-availability.ts",
+        "?? src/ai/providers/ollama-document.spec.ts",
+        "?? src/ai/providers/ollama.provider.spec.ts",
+        "?? src/ai/providers/ollama.provider.ts",
+        "?? src/ai/providers/pdf-images.ts",
+        "?? src/applications/application-workflow.service.spec.ts",
+        "?? src/common/ai-simulation.interceptor.spec.ts",
+        "?? src/common/ai-simulation.interceptor.ts",
+        "?? src/common/host-cpu-metrics.spec.ts",
+        "?? src/common/host-cpu-metrics.ts",
+        "?? src/common/http-metrics.spec.ts",
+        "?? src/common/http-metrics.ts",
+        "?? src/common/request-admission.spec.ts",
+        "?? src/common/request-admission.ts",
+        "?? src/config/database-pool.spec.ts",
+        "?? src/config/database-pool.ts",
+        "?? src/database/migrations/1796256000000-CreateLocalAiAdmission.ts",
+        "?? src/database/migrations/1796256000100-IndexLocalAiAdmission.ts",
+        "?? src/settings/settings.service.spec.ts",
+        "?? test/local-ai-operations.sql-spec.ts"
+      ],
+      "inventoriedPaths": 789
+    },
+    {
+      "name": "V-INTERN FE",
+      "commit": "a2fc3d5baa328a4bb523f33714f3e804d29c0b4a",
+      "branch": "codex/integration-readiness-20261203",
+      "workingTree": [
+        "M .gitignore",
+        " M README.md",
+        " M eslint.config.mjs",
+        " M next.config.ts",
+        " M src/app/(classic)/globals.css",
+        " M src/app/(classic)/layout.tsx",
+        " M src/app/(primary)/globals.css",
+        " M src/app/(primary)/layout.tsx",
+        " M src/components/admin/__tests__/ai-configuration-feedback.test.tsx",
+        " M src/components/admin/admin.css",
+        " M src/components/admin/ai-operations.tsx",
+        " M src/components/instructor/instructor-experience.css",
+        " M src/components/v-intern/ai-interview-showcase.tsx",
+        " M src/components/v-intern/hero.tsx",
+        " M src/components/v-intern/navbar.tsx",
+        " M src/components/v-intern/product-heart.tsx",
+        " M src/components/v-intern/workflow.tsx",
+        " M src/components/workspace/notebook.css",
+        " M src/lib/api/admin.ts",
+        " M src/lib/api/ai-operations.ts",
+        " M src/styles/journey.css",
+        " M src/ui-ux/components/public/apply-portal.tsx",
+        " M src/ui-ux/components/shared/notification-bell.tsx",
+        " M src/ui-ux/components/shell/app-shell.tsx",
+        " M src/ui-ux/components/staff-ext/admin-integrations.tsx",
+        " M src/ui-ux/components/staff-ext/admin-system-status.test.tsx",
+        " M src/ui-ux/components/staff-ext/admin-system.tsx",
+        " M src/ui-ux/components/staff/instructor-sprints.tsx",
+        " M src/ui-ux/components/v-intern/ai-interview-showcase.tsx",
+        " M src/ui-ux/components/v-intern/hero.tsx",
+        " M src/ui-ux/components/v-intern/navbar.tsx",
+        " M src/ui-ux/components/v-intern/product-heart.tsx",
+        " M src/ui-ux/components/v-intern/workflow.tsx",
+        " M src/ui-ux/lib/api/applications.ts",
+        " M src/ui-ux/lib/api/system.ts",
+        " M tsconfig.json",
+        "?? docs/ai-local-runtime.md",
+        "?? src/components/admin/__tests__/local-ai-configuration.test.tsx",
+        "?? src/components/admin/__tests__/local-ai-jobs.test.tsx",
+        "?? src/components/admin/__tests__/local-ai-operations.test.tsx",
+        "?? src/components/admin/local-ai-configuration.tsx",
+        "?? src/components/admin/local-ai-jobs.tsx",
+        "?? src/components/admin/local-ai-operations.tsx",
+        "?? src/components/admin/workflow-jobs.tsx",
+        "?? src/components/shared/__tests__/ai-simulation-notice.test.tsx",
+        "?? src/components/shared/ai-simulation-notice.tsx",
+        "?? src/lib/api/local-ai-policy.ts",
+        "?? src/lib/api/local-ai.ts",
+        "?? src/lib/api/workflow-jobs.ts"
+      ],
+      "inventoriedPaths": 779
+    }
+  ],
+  "inventoryScope": "Source-path inventory and cited code evidence; inventoried does not mean every line was manually reviewed or runtime-qualified",
+  "sourceReferences": {
+    "provider": {
+      "file": "V-INTERN-BE/src/ai/providers/ollama.provider.ts",
+      "startLine": 29,
+      "endLine": 53,
+      "sha256": "b6eed9fad884f5e3866a4b8c7467c2350e54580e7146cff23c78cca93a140158"
+    },
+    "remotePolicy": {
+      "file": "V-INTERN-BE/src/ai/providers/ollama.provider.ts",
+      "startLine": 16,
+      "endLine": 40,
+      "sha256": "b6eed9fad884f5e3866a4b8c7467c2350e54580e7146cff23c78cca93a140158"
+    },
+    "mock": {
+      "file": "V-INTERN-BE/src/ai/providers/mock.provider.ts",
+      "startLine": 7,
+      "endLine": 31,
+      "sha256": "143a294400aaa62ab5c184e2ff8bc7c0f52f9b2faebd863a9ada909348058891"
+    },
+    "pdf": {
+      "file": "V-INTERN-BE/src/ai/providers/pdf-images.ts",
+      "startLine": 9,
+      "endLine": 26,
+      "sha256": "f750d4aee6b55266a9c8f5f3cb101c70444d025c61592e0cae2e1eb1f0f172dc"
+    },
+    "selection": {
+      "file": "V-INTERN-BE/src/ai/ai.module.ts",
+      "startLine": 45,
+      "endLine": 69,
+      "sha256": "8086366afd74f7e794e0d44cad9418e4950e5fada4ba3e343e6a6b2561f4c907"
+    },
+    "facade": {
+      "file": "V-INTERN-BE/src/ai/ai.service.ts",
+      "startLine": 73,
+      "endLine": 97,
+      "sha256": "ed38dabf1388d5ff16fe93fb040ba970e5920c0a1781f707076c733ff008fd72"
+    },
+    "mappedBudget": {
+      "file": "V-INTERN-BE/src/ai/ai.service.ts",
+      "startLine": 101,
+      "endLine": 125,
+      "sha256": "ed38dabf1388d5ff16fe93fb040ba970e5920c0a1781f707076c733ff008fd72"
+    },
+    "mappedProvider": {
+      "file": "V-INTERN-BE/src/ai/providers/ollama.provider.ts",
+      "startLine": 62,
+      "endLine": 86,
+      "sha256": "b6eed9fad884f5e3866a4b8c7467c2350e54580e7146cff23c78cca93a140158"
+    },
+    "simulationHeader": {
+      "file": "V-INTERN-BE/src/common/ai-simulation.interceptor.ts",
+      "startLine": 6,
+      "endLine": 12,
+      "sha256": "1fd288c7810e61d6ba124c196708c5ab6bf3a21c4968fa0f5373982bd8f05c4b"
+    },
+    "cvParser": {
+      "file": "V-INTERN-BE/src/applications/cv-storage.ts",
+      "startLine": 66,
+      "endLine": 90,
+      "sha256": "73a46211a5db15e47679608a759437859c18cc700bd52b70713f2ed8c3d3c097"
+    },
+    "cpu": {
+      "file": "V-INTERN-BE/src/common/host-cpu-metrics.ts",
+      "startLine": 4,
+      "endLine": 9,
+      "sha256": "164d4863557b34c0bc08edd98732e214596fffff41cb46a0974b5ebca2665c20"
+    },
+    "admission": {
+      "file": "V-INTERN-BE/src/ai/execution/sql-local-admission.ts",
+      "startLine": 10,
+      "endLine": 34,
+      "sha256": "b289183a3bc6cc8d547c4ff8e649084a7f9ba67d125320b5f6d63885615483db"
+    },
+    "policy": {
+      "file": "V-INTERN-BE/src/ai/operations/local-ai-policy.ts",
+      "startLine": 25,
+      "endLine": 41,
+      "sha256": "9be5df0dacbc98bc61388485d80f85c210d1e0f758bf9bf3ba8425a7c5b46fab"
+    },
+    "operations": {
+      "file": "V-INTERN-BE/src/ai/operations/ai-operations.controller.ts",
+      "startLine": 8,
+      "endLine": 28,
+      "sha256": "4b18121f74818bfe7a67eda2b3a0590c0e22f037e1d9d11cffac3458cb783cb2"
+    },
+    "controls": {
+      "file": "V-INTERN-BE/src/ai/operations/local-ai-operations.ts",
+      "startLine": 32,
+      "endLine": 56,
+      "sha256": "021573b25ea26073086ff7113e8faeedfcfbc912c2d9b2be2648bf5ba1377ca0"
+    },
+    "projection": {
+      "file": "V-INTERN-BE/src/ai/operations/workflow-jobs.ts",
+      "startLine": 4,
+      "endLine": 16,
+      "sha256": "91c45a1c368f30eafe35713112f8370b7214ab9c540d4dd7fda74d1f05cbf9c8"
+    },
+    "inferenceJobs": {
+      "file": "V-INTERN-BE/src/ai/operations/local-ai-jobs.ts",
+      "startLine": 5,
+      "endLine": 15,
+      "sha256": "f8f2bbde55a28ae2e76aedd01470828c2990bba944265e36a1bd87ed2b7c4822"
+    },
+    "uiJobs": {
+      "file": "V-INTERN FE/src/components/admin/local-ai-jobs.tsx",
+      "startLine": 10,
+      "endLine": 34,
+      "sha256": "4e60c24720fd98a5fd5a6c5f2a48fe302b7e63efe02f25ac5a728a4e5b3c172d"
+    },
+    "cvWait": {
+      "file": "V-INTERN-BE/src/applications/application-workflow.service.ts",
+      "startLine": 101,
+      "endLine": 125,
+      "sha256": "1173b0fa210113a37c564125eb2f21642e7f30247bfbb043ba15aa9fc8890fb3"
+    },
+    "apiAdmission": {
+      "file": "V-INTERN-BE/src/common/request-admission.ts",
+      "startLine": 3,
+      "endLine": 14,
+      "sha256": "0e735577efa97f9c3ba00336bd97feea9a42ee2274e95fdb8744278be1814648"
+    },
+    "metrics": {
+      "file": "V-INTERN-BE/src/common/http-metrics.ts",
+      "startLine": 3,
+      "endLine": 14,
+      "sha256": "692a27b837672feb5a1efbac1eeb47d7b801615824e837e7f66c2fa9f3554c7e"
+    },
+    "sqlPool": {
+      "file": "V-INTERN-BE/src/config/database-pool.ts",
+      "startLine": 2,
+      "endLine": 7,
+      "sha256": "d04ea273e6ffd1e72a1f4967aacc75dafca8f4f4887d0935daac97a7aaec1f4f"
+    },
+    "registry": {
+      "file": "V-INTERN-BE/src/agents/definitions/business-agents.ts",
+      "startLine": 50,
+      "endLine": 74,
+      "sha256": "2e81869e37890257cf1ba325e2e0784da45900effe07bf92c36016cc3e0e78cc"
+    },
+    "strategy": {
+      "file": "V-INTERN-BE/src/ai/execution/execution-strategy.ts",
+      "startLine": 10,
+      "endLine": 28,
+      "sha256": "8ee3737c5af10f4066110ce9d501e13525d62027188ec6272a959b943d616f13"
+    },
+    "ui": {
+      "file": "V-INTERN FE/src/components/admin/local-ai-operations.tsx",
+      "startLine": 9,
+      "endLine": 33,
+      "sha256": "858d0ea46c2da71ee612ecaba4a43093ac25c2cbdaca134b396155fe17cb3218"
+    },
+    "uiPolicy": {
+      "file": "V-INTERN FE/src/components/admin/local-ai-configuration.tsx",
+      "startLine": 9,
+      "endLine": 33,
+      "sha256": "f00b91f9589cc5e083990391d1eeb5234d12933b805efbec3b7903a8848200ee"
+    },
+    "simulation": {
+      "file": "V-INTERN FE/src/components/shared/ai-simulation-notice.tsx",
+      "startLine": 5,
+      "endLine": 9,
+      "sha256": "4e2a62a4ec7028774152062943e5aa5393c4788c73f212fa68bcc0b4a62dcc2e"
+    },
+    "windows": {
+      "file": "V-INTERN-BE/deploy/windows/Start-VInternService.ps1",
+      "startLine": 2,
+      "endLine": 26,
+      "sha256": "1fa3b8b416f7fadd36c1283b7227577c48f3a7b1d2b0db11fd018d9cf988a5bb"
+    },
+    "backup": {
+      "file": "V-INTERN-BE/deploy/windows/Backup-VInternSql.ps1",
+      "startLine": 2,
+      "endLine": 26,
+      "sha256": "a63feb3de72941d01ae3177dd36b2b92a24c6d4d23e7922a691cda60b81b3fc8"
+    },
+    "realCrash": {
+      "file": "V-INTERN-BE/scripts/qualify-local-ai-runtime.cjs",
+      "startLine": 14,
+      "endLine": 22,
+      "sha256": "a7d053fea3230c8105670ec1dfbe1de26d04bf18cce5544853a5f79a281a1114"
+    }
+  },
+  "versionsInstalled": {
+    "V-INTERN-BE": {
+      "@nestjs/core": "11.2.7",
+      "typeorm": "0.3.31",
+      "langchain": "1.5.19",
+      "@langchain/core": "1.3.0",
+      "@langchain/langgraph": "1.5.2",
+      "langsmith": "0.11.1"
+    },
+    "V-INTERN FE": {
+      "next": "16.4.6",
+      "react": "19.3.0",
+      "typescript": "5.9.3",
+      "vitest": "5.0.5"
+    }
+  },
+  "constraints": {
+    "projectLocalStorage": true,
+    "developmentOllamaInstalledOrModelsDownloaded": false,
+    "productionMockFallback": false,
+    "cloudFallbackInLocalOnlyMode": false,
+    "primaryDatabaseMigratedOrReset": false,
+    "committedPushedMergedOrDeployed": false,
+    "primaryDataPreserved": true,
+    "paidModelCallsDuringThisQualification": 0,
+    "primaryCounts": {
+      "users": 4,
+      "migrations": 55,
+      "projectTemplates": 12,
+      "interviewQuestions": 185
+    }
+  },
+  "providersAdded": [
+    {
+      "id": "ollama",
+      "configurableEndpoint": true,
+      "modelPerWorkload": true,
+      "realInferenceVerified": false,
+      "status": "READY FOR PRODUCTION VALIDATION"
+    },
+    {
+      "id": "mock",
+      "explicitOnly": true,
+      "syntheticDatabaseOnly": true,
+      "responseMarker": "X-VIntern-AI-Simulation: true",
+      "status": "MOCK VERIFIED"
+    }
+  ],
+  "agentCount": 12,
+  "agents": [
+    {
+      "id": "cv-analyst",
+      "features": [
+        "cv-analysis"
+      ],
+      "providerBoundary": "AiService",
+      "businessPolicyChanged": false
+    },
+    {
+      "id": "role-matcher",
+      "features": [
+        "cv-role-match"
+      ],
+      "providerBoundary": "AiService",
+      "businessPolicyChanged": false
+    },
+    {
+      "id": "interview-coordinator",
+      "features": [
+        "interview-coordination"
+      ],
+      "providerBoundary": "AiService",
+      "businessPolicyChanged": false
+    },
+    {
+      "id": "interview-conversation",
+      "features": [
+        "interview_conversation",
+        "interview_clarification"
+      ],
+      "providerBoundary": "AiService",
+      "businessPolicyChanged": false
+    },
+    {
+      "id": "interview-evaluator",
+      "features": [
+        "recruitment-evaluation"
+      ],
+      "providerBoundary": "AiService",
+      "businessPolicyChanged": false
+    },
+    {
+      "id": "project-planner",
+      "features": [
+        "sprint-plan"
+      ],
+      "providerBoundary": "AiService",
+      "businessPolicyChanged": false
+    },
+    {
+      "id": "code-reviewer",
+      "features": [
+        "code_review"
+      ],
+      "providerBoundary": "AiService",
+      "businessPolicyChanged": false
+    },
+    {
+      "id": "learning-mentor",
+      "features": [
+        "ai-mentor"
+      ],
+      "providerBoundary": "AiService",
+      "businessPolicyChanged": false
+    },
+    {
+      "id": "performance-advisor",
+      "features": [
+        "recommendation"
+      ],
+      "providerBoundary": "AiService",
+      "businessPolicyChanged": false
+    },
+    {
+      "id": "replacement-advisor",
+      "features": [
+        "replacement-advice"
+      ],
+      "providerBoundary": "AiService",
+      "businessPolicyChanged": false
+    },
+    {
+      "id": "instructor-assistant",
+      "features": [
+        "evaluation-assistance"
+      ],
+      "providerBoundary": "AiService",
+      "businessPolicyChanged": false
+    },
+    {
+      "id": "knowledge-assistant",
+      "features": [
+        "agent.knowledge-assistant"
+      ],
+      "providerBoundary": "AiService",
+      "businessPolicyChanged": false
+    }
+  ],
+  "additionalStructuredTasks": [
+    "cv-quality-screening",
+    "local-connectivity-check"
+  ],
+  "durability": {
+    "inferenceAdmission": "SQL receipt/lease/fencing/unknown hold; not serializable business queue",
+    "businessJobs": "CV, Agent/checkpoint, code-review and mail domain stores remain authorities",
+    "autoReplayAllWorkflows": false
+  },
+  "tests": {
+    "backendUnit": {
+      "suites": 160,
+      "passed": 1198,
+      "failed": 0,
+      "skipped": 0
+    },
+    "sqlAndE2e": {
+      "suites": 68,
+      "passed": 540,
+      "failed": 0,
+      "skipped": 0,
+      "integrations": "SQL real; external providers fake"
+    },
+    "frontend": {
+      "files": 170,
+      "passed": 944,
+      "failed": 0,
+      "build": "passed, separate qualification output"
+    },
+    "backendLint": {
+      "errors": 0,
+      "warnings": 16
+    },
+    "frontendLint": {
+      "errors": 0,
+      "warnings": 51
+    }
+  },
+  "loads": {
+    "metadataQueue": {
+      "kind": "SQL admission metadata only; no uploaded CVs, logged-in users, HTTP workload, or Ollama inference",
+      "database": "VIntern_LocalAI_20261203",
+      "startedAt": "2026-12-03T17:13:20.485Z",
+      "levels": [
+        {
+          "target": 20,
+          "persisted": 20,
+          "status": "VERIFIED",
+          "elapsedMs": 172,
+          "enqueueP50Ms": 18.71250000000009,
+          "enqueueP95Ms": 48.61149999999998,
+          "enqueueP99Ms": 55.11869999999999,
+          "workersDispatched": 0
+        },
+        {
+          "target": 100,
+          "persisted": 100,
+          "status": "VERIFIED",
+          "elapsedMs": 439,
+          "enqueueP50Ms": 11.83199999999988,
+          "enqueueP95Ms": 20.550399999999854,
+          "enqueueP99Ms": 24.23479999999995,
+          "workersDispatched": 0
+        },
+        {
+          "target": 1000,
+          "persisted": 1000,
+          "status": "VERIFIED",
+          "elapsedMs": 3289,
+          "enqueueP50Ms": 8.605099999999766,
+          "enqueueP95Ms": 14.444300000000112,
+          "enqueueP99Ms": 17.406200000000354,
+          "workersDispatched": 0
+        },
+        {
+          "target": 10000,
+          "persisted": 10000,
+          "status": "VERIFIED",
+          "elapsedMs": 61492,
+          "enqueueP50Ms": 13.290000000000873,
+          "enqueueP95Ms": 34.29460000000108,
+          "enqueueP99Ms": 42.34029999999984,
+          "workersDispatched": 0
+        }
+      ],
+      "realAiCalls": 0,
+      "status": "VERIFIED",
+      "completedAt": "2026-12-03T17:14:27.562Z"
+    },
+    "mockInference": {
+      "database": "VIntern_LocalAI_20261203",
+      "scope": "Synthetic structured provider + persistent SQL admission lifecycle; not CV upload, registered-user concurrency or real model capacity",
+      "startedAt": "2026-12-03T16:57:03.556Z",
+      "levels": [
+        {
+          "target": 20,
+          "completed": 20,
+          "status": "MOCK VERIFIED",
+          "elapsedMs": 3075,
+          "p50Ms": 105.26119999999992,
+          "p95Ms": 371.30780000000004
+        },
+        {
+          "target": 100,
+          "completed": 100,
+          "status": "MOCK VERIFIED",
+          "elapsedMs": 14109,
+          "p50Ms": 62.33050000000003,
+          "p95Ms": 294.16949999999997
+        }
+      ],
+      "realAiCalls": 0,
+      "receipts": [
+        {
+          "status": "COMPLETED",
+          "n": 120
+        }
+      ],
+      "status": "MOCK VERIFIED",
+      "completedAt": "2026-12-03T16:57:21.548Z"
+    },
+    "cvIntake": {
+      "database": "VIntern_LocalAI_20261203",
+      "scope": "Real service-layer synthetic PDF intake: parser/private storage/SQL application/undelivered encrypted mail outbox. Excludes HTTP/user concurrency, verified CV processing, interview and model inference.",
+      "startedAt": "2026-12-03T17:16:03.111Z",
+      "levels": [
+        {
+          "target": 20,
+          "completed": 20,
+          "status": "VERIFIED",
+          "elapsedMs": 3401,
+          "p50Ms": 298.7965000000004,
+          "p95Ms": 686.4011,
+          "parallelCallers": 2,
+          "totalPersisted": 20
+        },
+        {
+          "target": 100,
+          "completed": 100,
+          "status": "VERIFIED",
+          "elapsedMs": 15947,
+          "p50Ms": 304.3279000000002,
+          "p95Ms": 378.32600000000093,
+          "parallelCallers": 2,
+          "totalPersisted": 120
+        },
+        {
+          "target": 1000,
+          "completed": 392,
+          "status": "SAFE_STOP",
+          "elapsedMs": 60289,
+          "error": "SAFE_STOP_TIME_BUDGET"
+        }
+      ],
+      "aiCalls": 0,
+      "externalMailDeliveries": 0,
+      "pdfBytes": 1390,
+      "status": "SAFE_STOP",
+      "error": "SAFE_STOP_TIME_BUDGET",
+      "persisted": {
+        "applications": 512,
+        "unverified": 512
+      },
+      "completedAt": "2026-12-03T17:17:24.642Z"
+    }
+  },
+  "recovery": {
+    "sql": {
+      "database": "VIntern_LocalAI_20261203",
+      "scope": "Real SQL admission and recovery with synthetic work; no Ollama inference or business throughput claim",
+      "checks": [
+        {
+          "name": "synthetic-only migrations",
+          "status": "VERIFIED",
+          "details": {
+            "applied": []
+          }
+        },
+        {
+          "name": "expired preparation is fenced and releases undispatched capacity",
+          "status": "VERIFIED",
+          "details": {
+            "preparing": {
+              "status": "FAILED",
+              "capacityHeld": false,
+              "errorCode": "PREPARATION_INTERRUPTED"
+            }
+          }
+        },
+        {
+          "name": "dispatched crash retains unknown capacity and blocks overlapping work",
+          "status": "VERIFIED",
+          "details": {
+            "unknown": {
+              "status": "FAILED",
+              "capacityHeld": true,
+              "errorCode": "LEASE_OUTCOME_UNKNOWN"
+            }
+          }
+        },
+        {
+          "name": "dispatched cancellation refuses commit and conservatively holds capacity",
+          "status": "VERIFIED",
+          "details": {
+            "cancelled": {
+              "id": "97F18F20-5234-4201-8303-5A25196CAFC4",
+              "status": "CANCELLED",
+              "capacityHeld": true
+            }
+          }
+        },
+        {
+          "name": "cancellation after known operation completion refuses result without leaking a capacity hold",
+          "status": "VERIFIED",
+          "details": {
+            "late": {
+              "id": "16C7B5DE-634B-4BA9-A80D-C89EC18FEB35",
+              "status": "CANCELLED",
+              "capacityHeld": false
+            }
+          }
+        },
+        {
+          "name": "completed invalid output fails safely and releases inference capacity with a sanitized error code",
+          "status": "VERIFIED",
+          "details": {
+            "invalid": {
+              "id": "5E1B8BDF-1C96-4F57-946F-131BC8DA6606",
+              "status": "FAILED",
+              "capacityHeld": false,
+              "errorCode": "AI_INVALID_RESPONSE"
+            }
+          }
+        }
+      ],
+      "startedAt": "2026-12-03T17:13:16.212Z",
+      "status": "VERIFIED",
+      "completedAt": "2026-12-03T17:13:18.131Z"
+    },
+    "process": {
+      "database": "VIntern_LocalAI_20261203",
+      "port": 8084,
+      "scope": "Real HTTP/auth/SQL and actual owned backend process crash; synthetic inference only, no Ollama installed or called for generation",
+      "checks": [
+        {
+          "name": "actual owned backend terminated during dispatched mock inference",
+          "status": "VERIFIED",
+          "details": {
+            "killedPid": 18852,
+            "jobId": "923A347C-60A1-4555-9B65-F414542A39F5",
+            "runId": "E9FD6F25-C22E-4513-A8B4-8D7C549C204C"
+          }
+        },
+        {
+          "name": "restart sweeper recovered SQL state without replay or false completion",
+          "status": "VERIFIED",
+          "details": {
+            "job": {
+              "status": "FAILED",
+              "capacityHeld": true,
+              "errorCode": "LEASE_OUTCOME_UNKNOWN"
+            },
+            "run": {
+              "status": "failed",
+              "errorCode": "AI_RUN_INTERRUPTED"
+            },
+            "recoveryObservedMs": 14699
+          }
+        },
+        {
+          "name": "audited explicit hold reconciliation after confirmed synthetic process stop",
+          "status": "VERIFIED",
+          "details": {
+            "http": 201
+          }
+        },
+        {
+          "name": "new mock probe completed after recovery",
+          "status": "VERIFIED",
+          "details": {
+            "simulated": true,
+            "runId": "A1F7FA39-EBDD-4A31-BC36-AC317E3778EB"
+          }
+        },
+        {
+          "name": "Ollama absent: backend and login work; controlled inference fails honestly without mock fallback",
+          "status": "VERIFIED",
+          "details": {
+            "health": 200,
+            "login": true,
+            "runtime": "offline",
+            "probeStatus": 503
+          }
+        }
+      ],
+      "startedAt": "2026-12-03T17:47:46.062Z",
+      "status": "MOCK VERIFIED",
+      "completedAt": "2026-12-03T17:48:13.849Z"
+    }
+  },
+  "backup": {
+    "database": "synthetic only",
+    "bytes": 16637952,
+    "sha256": "ea136435348053db273aae6e338f8eb20aad740be255bfac570d654ca1d7ec78",
+    "checksumVerify": true,
+    "freshRestorePhysicalDbcc": true,
+    "offHostDisasterRecoveryVerified": false
+  },
+  "video": {
+    "verifiedEarlierScope": {
+      "status": "VERIFIED LIMITED SCOPE",
+      "video": "V-INTERN-mock-SQL-operations-real-clicks.mp4",
+      "bytes": 3315732,
+      "sha256": "48f2f3687656f79be40adeada92a2e6bd511cd13a8d133c1ce88f5bf5d5e6544",
+      "durationSeconds": 88.083333,
+      "reviewedSamplesSeconds": [
+        5,
+        10,
+        15,
+        20,
+        25,
+        30,
+        35,
+        40,
+        50,
+        60,
+        70,
+        80,
+        85
+      ],
+      "observations": [
+        "Configuration tab opened, scroll and real visible state changes",
+        "Pause/resume labels change",
+        "Mock probe result and completed count22 to23",
+        "Run and receipt IDs match real synthetic SQL records"
+      ],
+      "inference": "MOCK VERIFIED, not real Ollama",
+      "limitations": [
+        "Earlier UI build before final labels/configuration fixes",
+        "Does not cover all terminal tests or final configuration UI",
+        "Sample frame review, not a forensic audit of every frame"
+      ],
+      "excludedRecording": "V-INTERN-local-policy-real-clicks.mp4: frozen preview",
+      "pending": "Final up-to-date UI recording awaits Brave manual takeover return"
+    },
+    "status": "PARTIAL VERIFIED; final UI recording BLOCKED BY MANUAL BROWSER STEP",
+    "needed": "Restore minimized Brave and return browser control",
+    "frozenPreviewRecordingAccepted": false
+  },
+  "openGates": [
+    {
+      "id": "PR-01",
+      "priority": "P1",
+      "title": "Real model/vision/hardware capacity",
+      "status": "BLOCKED BY HARDWARE"
+    },
+    {
+      "id": "PR-02",
+      "priority": "P1",
+      "title": "Windows services/reboot/HTTPS",
+      "status": "READY FOR PRODUCTION VALIDATION"
+    },
+    {
+      "id": "PR-03",
+      "priority": "P1",
+      "title": "Full off-host DR and measured RPO/RTO",
+      "status": "NOT VERIFIED"
+    },
+    {
+      "id": "PR-04",
+      "priority": "P1",
+      "title": "Full CV/mixed/large HTTP load",
+      "status": "SAFE_STOP / NOT VERIFIED"
+    },
+    {
+      "id": "PR-05",
+      "priority": "P2",
+      "title": "Three moderate BE transitive dependency advisories",
+      "status": "OPEN"
+    },
+    {
+      "id": "PR-06",
+      "priority": "P2",
+      "title": "Complete domain history/worker lifecycle; inference filters/paging/priority implemented",
+      "status": "PARTIAL IMPLEMENTATION"
+    },
+    {
+      "id": "PR-07",
+      "priority": "P2",
+      "title": "Full host/database/online-user telemetry",
+      "status": "PARTIAL IMPLEMENTATION"
+    },
+    {
+      "id": "PR-08",
+      "priority": "P2",
+      "title": "Final genuine UI video",
+      "status": "BLOCKED BY MANUAL BROWSER STEP"
+    }
+  ],
+  "limitations": [
+    "Path inventory is not line-by-line manual audit.",
+    "Mock does not establish Ollama semantic quality, fairness, throughput or maximum users.",
+    "10000 queued records do not mean 10000 concurrent users.",
+    "Local SQL Express17.0.1000.7 is distinct from SQL2019 CI.",
+    "Passed unit tests do not establish production readiness.",
+    "Last official-doc fetch failed with a network decoding error."
+  ],
+  "evidenceArtifacts": [
+    {
+      "path": ".runtime/production-readiness-20261203/be-unit-final-ops.json",
+      "sha256": "b7d6282eda9e9f474ffbc32974e3c3be146611ff1b707e2afec1b2c3a34d8d6b"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/be-unit-final-ops.log",
+      "sha256": "ad2a0e9a38033dcae0790f00b70f1e89cbab7c5201a39cc538391f6b38de6e0a"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/be-build-final-ops.log",
+      "sha256": "7d3397f421b7573134296da1f550f75fb00da6deea3ef32bf14a326c566f4adc"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/be-lint-final-ops.log",
+      "sha256": "5b88100795316d2a24850dca91816c561ac3b173045c024428b7fcf43f68bab9"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/isolated-e2e-v7.json",
+      "sha256": "249b2ea2054b1c25396a8450a46bfb6197db11f5453e33f2c290c971a90287ca"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/isolated-sql-v2.json",
+      "sha256": "dd9da0a2bafc84322111c8823de162f72aa7ddd8e81ebf2ac17a8c65d84127da"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/local-jobs-http-final.json",
+      "sha256": "8d9d061a89fae9403500aaa3fddb7d1fbf9f40b8d0f4a1890503066bc4006bde"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/final-http-sql-contracts.json",
+      "sha256": "8165ce691f4c87735386c065f439cdbd83574aefa0c47e6f1c81266f0b950229"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/fe-all-tests-final-ops.log",
+      "sha256": "7f44e973f11d9678ce8e2a4f9d7a63e9b3c6e4158a1304c1abd028b8689e2e7c"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/fe-operations-final.log",
+      "sha256": "985404c8e1e18771f4e054da0345668da888790788b28050dcc7423d553da009"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/fe-build-final-ops.log",
+      "sha256": "cabad91ab83a0cfff8e2601c53dec75aade4e2c785c80885efb9baeb549987da"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/fe-typecheck-v9.log",
+      "sha256": "8041268fb6d70d4bda74549f8806ced8b30c7b022e35d0c9972ff60c0a7e360c"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/fe-lint-final-ops.log",
+      "sha256": "80b4222aca008815217b039fc8ccb1fd0d535bf456602751e58f7ed0a479ccbc"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/sql-recovery-v3.json",
+      "sha256": "6915ce08626652136db3ef4754e46570773ea742a213b3a004c875af55c79e4e"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/runtime-crash-offline-final.json",
+      "sha256": "f6fbd216a232d477e68b47029fdd20a805261c44e70fb36b342d527106a30c77"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/sql-metadata-load-enqueue-optimized.json",
+      "sha256": "73ff49ed38629b8956a0532d3780761ca00d554506e1f96be4191814e3876d78"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/mock-provider-load.json",
+      "sha256": "998141cea2d2d41056609b7d0a3f83b089db0853c1b57a1269252b8a966267f3"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/cv-intake-load.json",
+      "sha256": "dda0e20832a285d36af634ec27e3a5bf65a2152ed052be9247c4c5744c3377a0"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/service-startup-contract.json",
+      "sha256": "3ec6269656d26f2415579a5186b84cfd49f76a0423a91fcb00c73c722779512a"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/node-script-syntax-final.json",
+      "sha256": "0e5c8f90de35fbd4e480d366b9eb072bd919aaf5f6ce193f7836003bbbab9dbf"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/windows-script-parse-final.json",
+      "sha256": "48dc1916e2932c861e75a5145b47b08ab3e85fae96cc144928ae014f738b2fb2"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/be-production-dependency-audit.json",
+      "sha256": "ea7098f9d9abbff3572184ed17d0104b8b60f15b1bb4dfe89c39bff82be423be"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/fe-production-dependency-audit.json",
+      "sha256": "94701ae06c9d151fc61e7f1ff50246e50c38863deb75d3a169b88dbddece1292"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/primary-preservation-final.log",
+      "sha256": "0fcbb6c2da9b4f29b114d6fa3316177f7b855cd2e72cb6321a633befa692d02a"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/local-job-controls-green.log",
+      "sha256": "d58515ca5450e5cda52cc08af2fc7b10a3a21f73ef22ce4a05e1be7511f6fdb9"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/fe-local-jobs-green-v2.log",
+      "sha256": "e0f13569b4496bc0370f571183d89d1077c689c9daa8f78feb6529bfe32a7176"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/ui-proof/VIDEO_EVIDENCE_REVIEW.json",
+      "sha256": "61e3522ef8e25fd7cf2c2a89fc42c4f61ed78b347d114bc5e5837b6ebf03281a"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/secret-scan-final.json",
+      "sha256": "e71d6c9b8e9b62d24b2c822a3d3d2340145d84ce9c1489096bc11a873dbed38d"
+    },
+    {
+      "path": ".runtime/production-readiness-20261203/report-validation.json",
+      "sha256": "f6faf6d98ca78196535a86fbe32f1dd01d85dc6a955dad6429313fd12faa0448"
+    }
+  ]
+}

@@ -38,7 +38,7 @@ Nếu PR đổi base/head sau lúc nộp, BE phát hiện freshness trước khi
 
 ## Giảng viên duyệt thế nào?
 
-Rubric gồm chức năng, chất lượng code, test, xử lý lỗi, bảo mật và DoD. BE tính điểm, lưu decision/feedback/version/history/audit. Điểm AI là tham khảo. Thiếu bằng chứng phù hợp có thể cần lý do manual override; review còn running không được coi là đã xong.
+Rubric gồm chức năng, chất lượng code, test, xử lý lỗi, bảo mật và DoD. BE tính điểm, lưu decision/feedback/version/history/audit. Theo yêu cầu được xác nhận ngày 08/12/2026, giảng viên chỉ đánh giá sau khi kết quả AI/kiểm thử mới nhất đề xuất đạt cho đúng commit đã nộp; Admin cũng không được dùng lý do thủ công để bỏ qua điều kiện này. Thiếu bằng chứng, đang chạy, offline hoặc lỗi kỹ thuật phải xử lý bằng chứng/chạy lại theo lifecycle phù hợp. Điểm AI là đề xuất; điểm chính thức do giảng viên xác nhận theo rubric. Xem `../development-qualification/AI_FIRST_SUBMISSION_REVIEW.md`.
 
 Bài legacy chưa có SHA dùng human review theo policy của dữ liệu đó; không tạo SHA/test evidence giả để làm đẹp lịch sử.
 

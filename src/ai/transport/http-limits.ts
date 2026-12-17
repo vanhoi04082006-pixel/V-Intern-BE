@@ -1,0 +1,3 @@
+export const AI_REQUEST_BYTES=16*1024*1024;
+export const AI_RESPONSE_BYTES=512*1024;
+export const AI_ERROR_BYTES=64*1024;

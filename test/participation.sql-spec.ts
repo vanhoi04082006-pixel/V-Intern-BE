@@ -13,6 +13,10 @@ import { PermissionsService } from '../src/rbac/permissions.service';
 import { SubmissionsService } from '../src/submissions/submissions.service';
 import { TasksService } from '../src/tasks/tasks.service';
 import { GithubEvidenceService } from '../src/github/github-evidence.service';
+import { ConfigService } from '@nestjs/config';
+import { ParticipationWorker } from '../src/participation/participation.worker';
+import { ParticipationController } from '../src/participation/participation.controller';
+import { ReplacementAdviceService } from '../src/participation/replacement-advice.service';
 let db: DataSource, ledger: ParticipationLedger;
 beforeAll(async () => {
   if (
@@ -186,6 +190,19 @@ it("does not create historical incidents for deadlines before the policy activat
 });
 
 const commands = () => new ParticipationService(db, { hasRole: async () => false } as unknown as PermissionsService, ledger);
+it('persists operational pause across scan restart, reports a paused manual refresh and preserves ledger dedupe on resume',async()=>{
+ const f=await fixture(),task=await f.task(),config=new ConfigService({NODE_ENV:'test',PARTICIPATION_WORKER_ENABLED:'false'}),worker=new ParticipationWorker(db,ledger,config);
+ const permissions={hasRole:async()=>false} as unknown as PermissionsService,controller=new ParticipationController(commands(),worker,db,permissions,{} as ReplacementAdviceService);
+ await db.query("UPDATE domain_queue_controls SET paused=1,version=version+1 WHERE queueKey='participation'");
+ try{
+  expect(await worker.tick(f.session.id)).toMatchObject({processed:0,paused:true});expect((await db.query('SELECT COUNT(*) n FROM participation_incidents WHERE taskId=@0',[task.id]))[0].n).toBe(0);
+  await expect(controller.refresh(f.session.id,f.teacher.id)).rejects.toMatchObject({status:503,response:{code:'PARTICIPATION_SCAN_PAUSED'}});await expect(controller.refresh(f.session.id,f.student.id)).rejects.toMatchObject({status:403});
+  const restarted=new ParticipationWorker(db,ledger,config);expect(await restarted.tick(f.session.id)).toMatchObject({processed:0,paused:true});
+  await db.query("UPDATE domain_queue_controls SET paused=0,version=version+1 WHERE queueKey='participation'");
+  expect(await worker.tick(f.session.id)).toMatchObject({processed:1});expect(await restarted.tick(f.session.id)).toMatchObject({processed:1});expect((await db.query('SELECT COUNT(*) n FROM participation_incidents WHERE taskId=@0',[task.id]))[0].n).toBe(1);
+  await restarted.onModuleDestroy();expect(await restarted.tick(f.session.id)).toMatchObject({processed:0});
+ }finally{await worker.onModuleDestroy();await db.query("UPDATE domain_queue_controls SET paused=0 WHERE queueKey='participation'");}
+});
 it('guards policy writes and requires optimistic policy versions without rewriting old incidents', async () => {
   const f = await fixture(), task = await f.task(); await ledger.syncTask(task.id);
   const input = { expectedVersion: 1, warningFrom: 1, penaltyFrom: 2, replacementFrom: 3, penaltyPoints: 8, penaltyCap: 20, reason: 'Áp dụng cho các vi phạm phát sinh mới.' };

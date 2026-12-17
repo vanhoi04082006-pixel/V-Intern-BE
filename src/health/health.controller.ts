@@ -39,7 +39,8 @@ export class HealthController {
           // never exposes the API key; optional AI never fails the backend.
           ai: aiProvider ? 'configured' : 'unconfigured',
           aiProvider: aiProvider || null,
-          aiModel: aiProvider ? (this.config.get<string>('AI_MODEL') ?? null) : null,
+          aiSimulation: aiProvider==='mock',
+          aiModel: aiProvider==='mock'?'synthetic-fixtures':aiProvider==='ollama'?(this.config.get<string>('OLLAMA_MODEL')??null):aiProvider ? (this.config.get<string>('AI_MODEL') ?? null) : null,
         },
         uptimeSeconds: Math.round(process.uptime()),
         timestamp: new Date().toISOString(),

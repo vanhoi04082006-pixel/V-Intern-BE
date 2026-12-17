@@ -4,10 +4,9 @@ import type { Request, Response } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { RequirePermissions } from '../common/decorators/permissions.decorator';
-import { PaginationQueryDto } from '../common/pagination/pagination-query.dto';
 import { clientIp, userAgent } from '../common/types/request-info';
 import { PermissionsService } from '../rbac/permissions.service';
-import { IssueCertificateDto, RevokeCertificateDto } from './dto/certificate.dtos';
+import { IssueCertificateDto, ListCertificatesDto, RevokeCertificateDto } from './dto/certificate.dtos';
 import { CertificatesService } from './certificates.service';
 
 @ApiTags('certificates')
@@ -26,7 +25,7 @@ export class CertificatesController {
   @Get()
   @RequirePermissions('certificates.view')
   @ApiOperation({ summary: 'Certificate list (certificates.view; filters userId/status + pagination)' })
-  async list(@Query() query: PaginationQueryDto & { userId?: string; status?: string }) {
+  async list(@Query() query: ListCertificatesDto) {
     return this.certificatesService.list({
       page: query.page,
       pageSize: query.pageSize,

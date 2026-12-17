@@ -33,6 +33,10 @@ export interface AiModelOptions {
 }
 
 export interface AiStructuredRequest<T> {
+  /** Internal provenance identity, overwritten by AiService; never a client-controlled DTO. */
+  invocationRunId?: string;
+  /** Server-only business fence. Never serialize this callback into provider payloads. */
+  beforeDispatch?: ()=>Promise<void>;
   /** Server-injected attempt boundary. Routers must meter each retry/fallback dispatch through it. */
   execution?: {
     mode: import('./execution/execution-contracts').ExecutionMode;
@@ -74,6 +78,7 @@ export interface AiTokenUsage {
 }
 
 export interface AiStructuredResult<T> extends AiTokenUsage {
+  simulated?: boolean;
   data: T;
   provider: string;
   model: string;

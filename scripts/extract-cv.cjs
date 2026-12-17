@@ -1,9 +1,12 @@
 /* Isolated, bounded parser. Never evaluates document JS/macros or follows document URLs. */
 "use strict";
-const { XMLParser } = require("fast-xml-parser"),
-  yauzl = require("yauzl");
+const timings = process.argv[2] === '--qualification-timing' ? { scriptStartMs: performance.now() } : null;
 const MAX = 120000;
 async function docx(bytes) {
+  const importStarted = timings ? performance.now() : 0;
+  const { XMLParser } = require("fast-xml-parser"),
+    yauzl = require("yauzl");
+  if (timings) timings.docxImportsMs = performance.now() - importStarted;
   return new Promise((resolve, reject) =>
     yauzl.fromBuffer(
       bytes,
@@ -105,7 +108,10 @@ async function docx(bytes) {
   );
 }
 async function pdf(bytes, countPages) {
+  const importStarted = timings ? performance.now() : 0;
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const loadStarted = timings ? performance.now() : 0;
+  if (timings) timings.pdfImportMs = loadStarted - importStarted;
   const task = getDocument({
     data: new Uint8Array(bytes),
     isEvalSupported: false,
@@ -119,6 +125,8 @@ async function pdf(bytes, countPages) {
     verbosity: 0,
   });
   const document = await task.promise;
+  const extractStarted = timings ? performance.now() : 0;
+  if (timings) timings.pdfOpenMs = extractStarted - loadStarted;
   const segments = [];
   let chars = 0;
   try {
@@ -141,6 +149,7 @@ async function pdf(bytes, countPages) {
     return segments;
   } finally {
     await task.destroy();
+    if (timings) timings.pdfExtractAndCloseMs = performance.now() - extractStarted;
   }
 }
 let input = "";
@@ -151,10 +160,18 @@ process.stdin.on("data", (chunk) => {
 });
 process.stdin.on("end", async () => {
   try {
+    const decodeStarted = timings ? performance.now() : 0;
     const value = JSON.parse(input),
       bytes = Buffer.from(value.bytes, "base64");
+    if (timings) timings.decodeMs = performance.now() - decodeStarted;
     const result = await (value.format === "pdf" ? pdf(bytes, value.countPages === true) : docx(bytes));
-    process.stdout.write(JSON.stringify(result));
+    const serializationStarted = timings ? performance.now() : 0;
+    const output = JSON.stringify(result);
+    if (timings) {
+      timings.serializeMs = performance.now() - serializationStarted;
+      process.stderr.write(`CV_PARSER_TIMING_V1 ${JSON.stringify(timings)}\n`);
+    }
+    process.stdout.write(output);
   } catch {
     process.exitCode = 2;
   }

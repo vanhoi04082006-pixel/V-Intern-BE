@@ -5,6 +5,8 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
+  Header,
 } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { Transform } from "class-transformer";
@@ -26,6 +28,7 @@ class RepositoryAccessRetryDto {
 export class RepositoryAccessController {
   constructor(private readonly service: RepositoryAccessService) {}
   @Get("sessions/:id/participation/repository-access-jobs")
+  @Header('Cache-Control','no-store')
   @RequirePermissions(
     "sessions.manage",
     "recruitment.view",
@@ -34,8 +37,9 @@ export class RepositoryAccessController {
   report(
     @Param("id", ParseUUIDPipe) id: string,
     @CurrentUser("userId") actorId: string,
+    @Query() query:Record<string,unknown>,
   ) {
-    return this.service.report(id, actorId);
+    return this.service.report(id, actorId,query);
   }
   @Post("sessions/:id/participation/repository-access-jobs/:jobId/retry")
   @RequirePermissions(
@@ -53,7 +57,19 @@ export class RepositoryAccessController {
     return this.service.retry(id, jobId, actorId, body);
   }
   @Get("github/me/repository-access")
-  own(@CurrentUser("userId") actorId: string) {
-    return this.service.own(actorId);
+  @Header('Cache-Control','no-store')
+  own(@CurrentUser("userId") actorId: string,@Query()query:Record<string,unknown>) {
+    return this.service.own(actorId,query);
   }
+  @Get('sessions/:id/participation/repository-access-jobs/:jobId')
+  @Header('Cache-Control','no-store')
+  @RequirePermissions('sessions.manage','recruitment.view','assignments.manage')
+  detail(@Param('id',ParseUUIDPipe)id:string,@Param('jobId',ParseUUIDPipe)jobId:string,@CurrentUser('userId')actorId:string,@Query()query:Record<string,unknown>){return this.service.detail(id,jobId,actorId,query);}
+  @Get('github/me/repository-access/:jobId')
+  @Header('Cache-Control','no-store')
+  ownDetail(@Param('jobId',ParseUUIDPipe)jobId:string,@CurrentUser('userId')actorId:string,@Query()query:Record<string,unknown>){return this.service.ownDetail(jobId,actorId,query);}
+  @Get('admin/repository-access-jobs/:jobId')
+  @Header('Cache-Control','no-store')
+  @RequirePermissions('settings.read')
+  adminDetail(@Param('jobId',ParseUUIDPipe)jobId:string,@CurrentUser('userId')actorId:string,@Query()query:Record<string,unknown>){return this.service.adminDetail(jobId,actorId,query);}
 }

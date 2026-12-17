@@ -21,6 +21,8 @@ import { ReviewSubmissionDto, SubmitTaskDto } from './submission.dto';
 import { assertSubmissionOwner, scoreSubmission, validatePullRequestUrl } from './submission-policy';
 import { ParticipationLedger } from '../participation/participation-ledger.service';
 import { adjustedSubmissionScore } from '../participation/participation-policy';
+import {cancelReviewJob,enqueueReviewJob} from '../code-review/code-review-job-state';
+import { assertAcceptedCodeReview } from './submission-review-gate';
 export interface Submission {
   id: string; taskId: string; internId: string; prUrl: string; summary: string;
   status: 'submitted' | 'approved' | 'rework' | 'withdrawn' | 'ai_rework'; score: number | null; rubricJson: string | null;
@@ -78,6 +80,7 @@ export class SubmissionsService {
       await em.query("INSERT INTO task_submissions(id,taskId,internId,prUrl,summary,status) VALUES(@0,@1,@2,@3,@4,'submitted')", [id, taskId, ctx.actorId, prUrl, dto.summary]);
       if (snapshot) await em.query('UPDATE task_submissions SET headSha=@1,baseSha=@2,repositoryId=@3,sourceKind=@4,sourceRef=@5,pullNumber=@6 WHERE id=@0', [id, snapshot.headSha, snapshot.baseSha, snapshot.repositoryId, snapshot.sourceKind, snapshot.sourceRef, snapshot.pullNumber]);
       await this.changeTask(em, task, 'review', ctx, 'Đã nộp code để AI và giảng viên review');
+      if(snapshot)await enqueueReviewJob(em,id,actorId);
       await this.record(em, ctx, id, 'submission.create', { taskId, prUrl });
       await notifySubmissionReviewer(em, task.id, { type: 'task.submitted', title: `Sinh viên đã nộp bài: ${task.code}`, body: dto.summary.slice(0, 1000) });
       const rows: Submission[] = await em.query('SELECT * FROM task_submissions WHERE id=@0', [id]);
@@ -99,6 +102,8 @@ export class SubmissionsService {
       const task = await this.lockedTask(em, rows[0].taskId);
       const current: Submission[] = await em.query('SELECT * FROM task_submissions WITH(UPDLOCK,HOLDLOCK) WHERE id=@0', [id]);
       if (current[0].status !== 'submitted' || task.assigneeId?.toLowerCase() !== ctx.actorId!.toLowerCase()) throw new ConflictException('Only your current pending submission can be withdrawn.');
+      const activeReviews:Array<{id:string}>=await em.query("SELECT id FROM submission_code_reviews WHERE submissionId=@0 AND status IN('queued','waiting_ai','running')",[id]);
+      for(const review of activeReviews)await cancelReviewJob(em,review.id,ctx.actorId!,'REVIEW_SUBMISSION_WITHDRAWN');
       await em.query("UPDATE task_submissions SET status='withdrawn' WHERE id=@0", [id]);
       await this.changeTask(em, task, 'doing', ctx, 'Sinh viên rút bài để cập nhật code');
       await this.record(em, ctx, id, 'submission.withdraw', { headSha: current[0].headSha });
@@ -112,7 +117,7 @@ export class SubmissionsService {
     if (!before.length) throw new NotFoundException('Submission not found.');
     const visible = await this.tasks.getOneDetailed(before[0].taskId, { userId: ctx.actorId, email: '' });
     await assertReviewerScope(this.db, this.permissions, visible, ctx.actorId);
-    if (before[0].headSha && baseScore >= 70) await this.github.assertFresh(before[0].taskId, before[0] as SubmissionSnapshot);
+    if (before[0].headSha) await this.github.assertFresh(before[0].taskId, before[0] as SubmissionSnapshot);
     return this.db.transaction(async em => {
       await this.participation.lockScope(em, before[0].taskId);
       const found: Submission[] = await em.query('SELECT * FROM task_submissions WHERE id=@0', [id]);
@@ -125,25 +130,23 @@ export class SubmissionsService {
       await assertReviewerScope(em, this.permissions, task, ctx.actorId);
       if (item.status !== 'submitted') return item;
       if (task.assigneeId !== item.internId || task.status !== 'review' || task.version !== dto.taskVersion) throw new ConflictException('Task changed. Reload before reviewing.');
+      const [activeReview]=await em.query("SELECT id FROM submission_code_reviews WHERE submissionId=@0 AND status IN('queued','waiting_ai','running')",[id]);
+      if(activeReview)throw new ConflictException('Chờ AI và kiểm thử đề xuất đạt trước khi giảng viên đánh giá.');
+      if (!item.headSha || item.headSha !== before[0].headSha) throw new ConflictException({ code: 'AI_REVIEW_REQUIRED', message: 'Cần bằng chứng commit hiện tại và kết quả AI đề xuất đạt trước khi giảng viên đánh giá.' });
+      const [acceptedReview]: Array<{ id: string; status: string; headSha: string }> = await em.query('SELECT TOP(1) id,status,headSha FROM submission_code_reviews WITH(UPDLOCK,HOLDLOCK) WHERE submissionId=@0 ORDER BY createdAt DESC,id DESC', [id]);
+      assertAcceptedCodeReview(item.headSha, acceptedReview);
       const incident = await this.participation.synchronize(em, task.id);
       const adjustment = adjustedSubmissionScore(baseScore, incident?.status === 'active' ? Number(incident.points) : 0);
       if (adjustment.latePenalty > 0 && dto.confirmedLatePenalty !== adjustment.latePenalty) throw new ConflictException({ code: 'PARTICIPATION_PENALTY_CONFIRM_REQUIRED', message: 'Xem điểm rubric gốc và điểm trừ do nộp trễ trước khi xác nhận.', details: { ...adjustment, incidentId: incident?.id, policyVersion: incident?.policyVersion, deadlineVersion: incident?.deadlineVersion } });
       const score = adjustment.score;
-      if (item.headSha && score >= 70) {
-        if (item.headSha !== before[0].headSha) throw new ConflictException('Commit changed.');
-        const reviews: Array<{ status: string; headSha: string }> = await em.query('SELECT TOP(1) status,headSha FROM submission_code_reviews WHERE submissionId=@0 ORDER BY createdAt DESC,id DESC', [id]);
-        const review = reviews[0];
-        if ((!review || review.status !== 'awaiting_instructor' || review.headSha !== item.headSha) && !dto.overrideReason?.trim()) throw new ConflictException({ code: 'AI_REVIEW_REQUIRED', message: 'Chưa có đề xuất đạt từ AI và kiểm thử tin cậy. Nếu chấm thủ công, giảng viên phải ghi rõ lý do ghi đè.' });
-        if (review?.status === 'running') throw new ConflictException('Chờ AI chấm xong trước khi xác nhận.');
-      }
       const status = score >= 70 ? 'approved' : 'rework';
       await em.query('UPDATE task_submissions SET status=@1,score=@2,rubricJson=@3,feedback=@4,reviewerId=@5,reviewedAt=SYSUTCDATETIME(),baseScore=@6,latePenalty=@7,participationIncidentId=@8 WHERE id=@0', [id, status, score, JSON.stringify(dto.rubric), dto.feedback, ctx.actorId, baseScore, adjustment.latePenalty, incident?.id ?? null]);
       await this.changeTask(em, task, status === 'approved' ? 'done' : 'doing', ctx, `${status}: ${score}/100; ${dto.feedback}`.slice(0, 512));
-      await this.record(em, ctx, id, 'submission.review', { taskId: task.id, status, score, baseScore, latePenalty: adjustment.latePenalty, participationIncidentId: incident?.id ?? null, rubricVersion: 'task-review-v1', rubric: dto.rubric, headSha: item.headSha ?? null, manualOverrideReason: dto.overrideReason?.trim() ?? null });
+      await this.record(em, ctx, id, 'submission.review', { taskId: task.id, status, score, baseScore, latePenalty: adjustment.latePenalty, participationIncidentId: incident?.id ?? null, rubricVersion: 'task-review-v1', rubric: dto.rubric, headSha: item.headSha, acceptedAiReviewId: acceptedReview.id });
       await notifyInTransaction(em, [item.internId], {
-        category: 'task', type: 'task.reviewed',
+        category: 'task', type: `task.reviewed.${status}`,
         title: status === 'approved' ? `Đã duyệt bài: ${task.code}` : `Cần làm lại: ${task.code}`,
-        body: `${score}/100${adjustment.latePenalty ? ` · Rubric ${baseScore}, trừ trễ hạn ${adjustment.latePenalty}` : ''} · ${dto.feedback}`, linkUrl: `/intern/work/${task.id}`,
+        body: `Kết quả: ${status === 'approved' ? 'Giảng viên đã duyệt' : 'Giảng viên yêu cầu sửa'}\nĐiểm chính thức: ${score}/100${adjustment.latePenalty ? ` (rubric ${baseScore}, trừ trễ hạn ${adjustment.latePenalty})` : ''}\nNhận xét:\n${dto.feedback}\nBước tiếp theo: ${status === 'approved' ? 'Bài nộp đã được xác nhận. Tiếp tục nhiệm vụ tiếp theo trong kế hoạch.' : 'Đọc nhận xét, sửa code, kiểm thử và nộp lại để AI đánh giá.'}`, linkUrl: `/intern/work/${task.id}`,
       });
       const result: Submission[] = await em.query('SELECT * FROM task_submissions WHERE id=@0', [id]);
       return result[0];

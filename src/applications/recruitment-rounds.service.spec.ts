@@ -50,7 +50,7 @@ describe('Recruitment schedule UTC persistence', () => {
     ['2030-11-17T02:00:00.000Z', '2030-11-17T03:00:00.000Z', '2030-11-17T02:00:00.000Z', '2030-11-17T03:00:00.000Z'],
   ])('stores slot instants in UTC for %s', async (startsAt, endsAt, utcStart, utcEnd) => {
     const query = jest.fn().mockResolvedValue([]);
-    const service = new RecruitmentRoundsService({ query } as unknown as DataSource, access);
+    const service = new RecruitmentRoundsService({ query,transaction:(fn:(em:unknown)=>unknown)=>fn({query}) } as unknown as DataSource, access);
     jest.spyOn(service, 'authorize').mockResolvedValue({ id: 'round', ownerId: 'teacher', name: 'UTC', status: 'draft', opensAt: new Date('2030-11-16T00:00:00Z'), closesAt: new Date('2030-11-18T00:00:00Z') });
     jest.spyOn(service, 'readiness').mockResolvedValue(undefined);
     jest.spyOn(service, 'detail').mockResolvedValue({} as Awaited<ReturnType<typeof service.detail>>);

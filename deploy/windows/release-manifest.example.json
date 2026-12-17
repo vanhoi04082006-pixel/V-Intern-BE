@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "backendRevision": "REPLACE_WITH_QUALIFIED_40_CHARACTER_COMMIT",
+  "frontendRevision": "REPLACE_WITH_COMPATIBLE_40_CHARACTER_COMMIT",
+  "buildTimeApiBaseUrl": "https://REPLACE_WITH_QUALIFIED_PUBLIC_HOST/api/v1",
+  "artifacts": [],
+  "services": {
+    "api": {"executable":"REPLACE_WITH_EXISTING_NODE_EXE","workingDirectory":"REPLACE_WITH_PROJECT_RELEASE_BE","environmentFile":"REPLACE_WITH_PRIVATE_API_ENV","arguments":["REPLACE_WITH_RELEASE_BE_DIST_MAIN_JS"]},
+    "web": {"executable":"REPLACE_WITH_EXISTING_NODE_EXE","workingDirectory":"REPLACE_WITH_PROJECT_RELEASE_FE_STANDALONE","environmentFile":"REPLACE_WITH_PRIVATE_WEB_ENV","arguments":["REPLACE_WITH_STANDALONE_SERVER_JS"]}
+  }
+}

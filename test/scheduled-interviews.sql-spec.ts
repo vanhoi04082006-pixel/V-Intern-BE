@@ -18,6 +18,7 @@ import { InterviewAdmissionsService } from "../src/recruitment/interview-admissi
 import { ConfigService } from "@nestjs/config";
 import { digest } from "../src/applications/applications.service";
 import { InterviewBookingsService } from "../src/applications/interview-bookings.service";
+import { GlobalExceptionFilter } from '../src/common/filters/global-exception.filter';
 
 let db: DataSource, app: INestApplication, roundId: string, ownerId: string;
 const future = () => new Date(Date.now() + 3600000);
@@ -104,6 +105,14 @@ beforeAll(async () => {
       transform: true,
     }),
   );
+  const originalCatch=GlobalExceptionFilter.prototype.catch;
+  jest.spyOn(GlobalExceptionFilter.prototype,'catch').mockImplementation(function(this:GlobalExceptionFilter,exception,host){
+    if(exception instanceof Error&&!('getStatus'in exception)){
+      const driver=('driverError'in exception?exception.driverError:{}) as {number?:number;code?:string};
+      process.stdout.write(JSON.stringify({scope:'Synthetic admission diagnostic; no query/parameters/payload',errorClass:exception.name,sqlNumber:driver?.number,sqlCode:driver?.code})+'\n');
+    }
+    return originalCatch.call(this,exception,host);
+  });
   await app.init();
 }, 120000);
 afterAll(async () => {
@@ -290,7 +299,7 @@ it("persists exactly T+15 no-show despite HTTP 409 without consuming an intervie
     ).attemptCount,
   ).toBe(0);
 });
-it("serializes two starts and a no-show worker, keeping one admission and one consumed attempt", async () => {
+async function concurrentAdmissionCase(){
   const c = await candidate(),
     clock = app.get(InterviewAdmissionsService),
     ready = new Date(c.startsAt.getTime() + 899000);
@@ -331,6 +340,26 @@ it("serializes two starts and a no-show worker, keeping one admission and one co
     expect(attendance.noShowAt).not.toBeNull();
     expect(profile.attemptCount).toBe(0);
   }
+}
+it("serializes two starts and a no-show worker, keeping one admission and one consumed attempt", concurrentAdmissionCase);
+it.each([1,2,3,4,5,6])('retains the same admission/attempt invariants under concurrent boundary case %i',async()=>concurrentAdmissionCase());
+it('snapshots the exact CV hash on admission and retains it after a later CV replacement',async()=>{
+ const c=await candidate(),fileId=randomUUID(),sha='c'.repeat(64);
+ await db.query('UPDATE cv_applications SET fileId=@1,fileSha256=@2,revision=3 WHERE id=@0',[c.applicationId,fileId,sha]);
+ jest.spyOn(app.get(InterviewAdmissionsService),'now').mockReturnValue(c.startsAt);
+ await request(app.getHttpServer()).post(`${route}/me/interviews`).auth(c.token,{type:'bearer'}).send({}).expect(201);
+ const [snapshot]=await db.query('SELECT cvFileId,cvFileSha256,cvRevision FROM interview_admissions WHERE applicationId=@0',[c.applicationId]);
+ expect(snapshot.cvFileId.toLowerCase()).toBe(fileId);expect(snapshot).toMatchObject({cvFileSha256:sha,cvRevision:3});
+ await db.query('UPDATE cv_applications SET fileId=NEWID(),fileSha256=@1,revision=4 WHERE id=@0',[c.applicationId,'d'.repeat(64)]);
+ expect((await db.query('SELECT cvFileSha256 FROM interview_admissions WHERE applicationId=@0',[c.applicationId]))[0].cvFileSha256).toBe(sha);
+});
+it.each(['short','G'.repeat(64),null,'no_file'])('preserves admission for a legacy CV with unknown valid hash: %s',async legacy=>{
+ const c=await candidate(),fileId=legacy==='no_file'?null:randomUUID();
+ await db.query('UPDATE cv_applications SET fileId=@1,fileSha256=@2 WHERE id=@0',[c.applicationId,fileId,legacy==='no_file'?'a'.repeat(64):legacy]);
+ jest.spyOn(app.get(InterviewAdmissionsService),'now').mockReturnValue(c.startsAt);
+ await request(app.getHttpServer()).post(`${route}/me/interviews`).auth(c.token,{type:'bearer'}).send({}).expect(201);
+ const [snapshot]=await db.query('SELECT cvFileId,cvFileSha256 FROM interview_admissions WHERE applicationId=@0',[c.applicationId]);
+ expect(snapshot.cvFileSha256).toBeNull();if(fileId)expect(snapshot.cvFileId.toLowerCase()).toBe(fileId);else expect(snapshot.cvFileId).toBeNull();
 });
 async function nextSlot(startsAt: Date) {
   const id = randomUUID();
@@ -681,4 +710,18 @@ it("never transitions an active interview back to role selection through the sta
       ])
     )[0].version,
   ).toBe(1);
+});
+it('persists background no-show pause across scan restart without changing interactive deadline authority',async()=>{
+ const c=await candidate(),clock=app.get(InterviewAdmissionsService),late=new Date(c.startsAt.getTime()+900000);
+ jest.spyOn(clock,'now').mockReturnValue(late);
+ await db.query("UPDATE domain_queue_controls SET paused=1,version=version+1 WHERE queueKey='admission_no_show'");
+ try{
+  expect(await clock.sweep(late)).toBe(0);expect((await db.query('SELECT status FROM cv_applications WHERE id=@0',[c.applicationId]))[0].status).toBe('booked');
+  const restarted=new InterviewAdmissionsService(db,new ConfigService({NODE_ENV:'test'}));expect(await restarted.sweep(late)).toBe(0);await restarted.onModuleDestroy();
+  const response=await request(app.getHttpServer()).post(`${route}/me/interviews`).auth(c.token,{type:'bearer'}).send({}).expect(409);expect(response.body.code).toBe('INTERVIEW_NO_SHOW');
+  expect((await db.query('SELECT COUNT(*) n FROM interview_admissions WHERE bookingId=@0 AND noShowAt IS NOT NULL',[c.bookingId]))[0].n).toBe(1);expect((await db.getRepository(RecruitmentProfile).findOneByOrFail({userId:c.userId})).attemptCount).toBe(0);
+  const next=await candidate(new Date(c.startsAt.getTime()+3600000)),nextLate=new Date(next.startsAt.getTime()+900000);
+  await db.query("UPDATE domain_queue_controls SET paused=0,version=version+1 WHERE queueKey='admission_no_show'");await clock.sweep(nextLate);await clock.sweep(nextLate);
+  expect((await db.query('SELECT COUNT(*) n FROM interview_admissions WHERE bookingId=@0 AND noShowAt IS NOT NULL',[next.bookingId]))[0].n).toBe(1);expect((await db.getRepository(RecruitmentProfile).findOneByOrFail({userId:next.userId})).attemptCount).toBe(0);
+ }finally{await db.query("UPDATE domain_queue_controls SET paused=0 WHERE queueKey='admission_no_show'");}
 });

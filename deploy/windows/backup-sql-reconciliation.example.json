@@ -1,0 +1,6 @@
+{
+  "commandId": "<fresh UUID>",
+  "expectedReceiptHash": "<SHA-256 of the current job receipt>",
+  "expectedScheduleHash": "<SHA-256 of correlated blocked scheduled-active.json; omit for a manual job>",
+  "resolution": "abandon_failed_attempt"
+}

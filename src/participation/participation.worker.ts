@@ -7,17 +7,20 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { DataSource } from "typeorm";
 import { ParticipationLedger } from "./participation-ledger.service";
+import { DomainWorkers } from '../operations/domain-workers.service';
 @Injectable()
 export class ParticipationWorker implements OnModuleInit, OnModuleDestroy {
   private timer?: ReturnType<typeof setInterval>;
   private running = false;
+  private stopping = false;
   private after = "00000000-0000-0000-0000-000000000000";
   private readonly logger = new Logger(ParticipationWorker.name);
   constructor(
     private readonly db: DataSource,
     private readonly ledger: ParticipationLedger,
     private readonly config: ConfigService,
-  ) {}
+    private readonly workers:DomainWorkers=new DomainWorkers(db,config),
+  ) {this.workers.register('participation',this.config.get('NODE_ENV')!=='test'&&this.config.get('PARTICIPATION_WORKER_ENABLED','true')==='true',1);}
   onModuleInit() {
     if (
       this.config.get("NODE_ENV") === "test" ||
@@ -27,14 +30,18 @@ export class ParticipationWorker implements OnModuleInit, OnModuleDestroy {
     this.timer = setInterval(() => void this.tick(), 60000);
     this.timer.unref();
   }
-  onModuleDestroy() {
+  async onModuleDestroy() {
+    this.stopping=true;this.workers.observe('participation',this.running?1:0,true);
     if (this.timer) clearInterval(this.timer);
+    const deadline=Date.now()+25000;while(this.running&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
   }
   async tick(sessionId: string | null = null) {
-    if (this.running) return { processed: 0, busy: true };
+    if (this.running||this.stopping) return { processed: 0, busy: true };
     this.running = true;
+    this.workers.observe('participation',1,false,true);
     let processed = 0;
     try {
+      if(!await this.workers.canPoll('participation'))return {processed:0,paused:true};
       const tasks: Array<{ id: string }> = await this.db.query(
         `SELECT TOP(50) t.id FROM tasks t JOIN sprints s ON s.id=t.sprintId
         JOIN internship_sessions se ON se.id=s.sessionId AND se.status='active'
@@ -45,6 +52,9 @@ export class ParticipationWorker implements OnModuleInit, OnModuleDestroy {
         [sessionId, this.after],
       );
       for (const task of tasks) {
+        if(this.stopping)break;
+        // Admission ends before the domain ledger transaction; an admitted unit drains.
+        if(!await this.db.transaction(em=>this.workers.beforeClaim(em,'participation')))return {processed,paused:true,batchLimit:50};
         this.after = task.id;
         try {
           await this.ledger.syncTask(task.id);
@@ -59,6 +69,7 @@ export class ParticipationWorker implements OnModuleInit, OnModuleDestroy {
       return { processed, failed: true };
     } finally {
       this.running = false;
+      this.workers.observe('participation',0,this.stopping);
     }
   }
 }

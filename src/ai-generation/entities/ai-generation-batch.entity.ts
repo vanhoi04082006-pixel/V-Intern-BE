@@ -39,4 +39,11 @@ export class AiGenerationBatch {
 
   @CreateDateColumn({ type: 'datetime2', name: 'createdAt' })
   createdAt!: Date;
+
+  @Column({type:'varchar',length:24,nullable:true}) generationPhase!:string|null;
+  @Column({type:'int',nullable:true}) generationAttempts!:number|null;
+  @Column({type:'datetime2',nullable:true}) generationStartedAt!:Date|null;
+  @Column({type:'datetime2',nullable:true}) generationCompletedAt!:Date|null;
+  @Column({type:'datetime2',nullable:true}) generationDeadlineAt!:Date|null;
+  @Column({type:'datetime2',nullable:true}) generationNextAt!:Date|null;
 }

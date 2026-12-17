@@ -1,0 +1,9 @@
+{
+  "uploads": "<project>/data/cv-files",
+  "configuration": "<project>/private/nonsecret-config",
+  "secrets": ["<project>/private/api.env", "<project>/private/web.env"],
+  "keyFile": "<project>/private/backup-key.bin",
+  "outputDirectory": "<project>/backups/bundles",
+  "receiptDirectory": "<project>/backups/receipts",
+  "maxBytes": 268435456
+}

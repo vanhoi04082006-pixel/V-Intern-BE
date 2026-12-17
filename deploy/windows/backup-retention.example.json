@@ -1,0 +1,40 @@
+{
+  "seriesId": "00000000-0000-4000-8000-000000000001",
+  "planId": "00000000-0000-4000-8000-000000000002",
+  "cacheDirectory": "E:\\VIntern\\backup\\encrypted-cache",
+  "expectedCacheMarkerHash": "REPLACE_WITH_TRUSTED_MARKER_SHA256",
+  "planDirectory": "E:\\VIntern\\backup\\retention-plans",
+  "receiptDirectory": "E:\\VIntern\\backup\\retention-receipts",
+  "keepNewest": 3,
+  "minimumAgeMs": 2592000000,
+  "maxDeletionBytes": 1073741824,
+  "maxVerificationBytes": 536870912,
+  "budgetMs": 60000,
+  "powerShell": {
+    "path": "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+    "sha256": "REPLACE_WITH_APPROVED_RUNTIME_SHA256"
+  },
+  "entries": [
+    {
+      "transferReceiptHash": "REPLACE_WITH_VERIFIED_TRANSFER_RECEIPT_SHA256",
+      "transfer": {
+        "mode": "smb3",
+        "transferId": "00000000-0000-4000-8000-000000000003",
+        "exportReceipt": "E:\\VIntern\\backup\\encrypted-cache\\00000000-0000-4000-8000-000000000004.export.json",
+        "expectedExportReceiptHash": "REPLACE_WITH_VERIFIED_EXPORT_RECEIPT_SHA256",
+        "receiptDirectory": "E:\\VIntern\\backup\\transfer-receipts",
+        "maxCiphertextBytes": 269549568,
+        "timeoutMs": 60000,
+        "target": {
+          "directory": "\\\\backup.example.internal\\VInternBackups\\production",
+          "allowedServers": ["backup.example.internal"],
+          "markerSha256": "REPLACE_WITH_APPROVED_REMOTE_TARGET_MARKER_SHA256"
+        },
+        "powerShell": {
+          "path": "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+          "sha256": "REPLACE_WITH_APPROVED_RUNTIME_SHA256"
+        }
+      }
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
@@ -9,6 +10,8 @@ import { PermissionsService } from "../rbac/permissions.service";
 import { AuditLog } from "../audit/entities/audit-log.entity";
 import { participationAccess } from "../participation/participation-access";
 import { requireReplacementStaff } from "../participation/replacement-scope";
+import { repositoryAccessFilters } from './repository-access-report.policy';
+import { repositoryAccessDetail } from './repository-access-detail';
 interface Revision {
   revisionTime: string;
   status: string;
@@ -43,16 +46,27 @@ export class RepositoryAccessService {
     );
     await participationAccess(this.db, this.permissions, sessionId, actorId);
   }
-  async report(sessionId: string, actorId: string) {
+  async report(sessionId: string, actorId: string,filters:unknown={}) {
     await this.access(sessionId, actorId);
-    return this.read(sessionId, null);
+    return this.read(sessionId, null,filters);
   }
-  own(actorId: string) {
-    return this.read(null, actorId);
+  own(actorId: string,filters:unknown={}) {
+    return this.read(null, actorId,filters);
   }
-  private async read(sessionId: string | null, userId: string | null) {
+  async detail(sessionId:string,id:string,actorId:string,query:unknown){await this.access(sessionId,actorId);return repositoryAccessDetail(this.db,id,query,{sessionId,userId:null});}
+  ownDetail(id:string,actorId:string,query:unknown){return repositoryAccessDetail(this.db,id,query,{sessionId:null,userId:actorId});}
+  async adminDetail(id:string,actorId:string,query:unknown){if(!await this.permissions.hasRole(actorId,'admin'))throw new ForbiddenException();return repositoryAccessDetail(this.db,id,query,{sessionId:null,userId:null,admin:true});}
+  private async read(sessionId: string | null, userId: string | null,raw:unknown) {
+    const filters=repositoryAccessFilters(raw);
     const where =
       "(@0 IS NULL OR j.sessionId=@0) AND (@1 IS NULL OR j.userId=@1)";
+    const from=`FROM repository_access_jobs j JOIN participation_replacements r ON r.id=j.replacementId JOIN assignments a ON a.id=r.newAssignmentId
+      JOIN users u ON u.id=j.userId JOIN internship_sessions se ON se.id=j.sessionId JOIN projects p ON p.id=a.projectId
+      LEFT JOIN session_repositories sr ON sr.sessionId=j.sessionId WHERE ${where}
+      AND (@2 IS NULL OR CASE WHEN j.errorCode='GITHUB_ACCESS_REVIEW_REQUIRED' THEN 'review_required' ELSE j.status END=@2)
+      AND (@3 IS NULL OR CONVERT(varchar(36),j.id) LIKE @3 ESCAPE '!' OR u.displayName LIKE @3 ESCAPE '!' OR se.name LIKE @3 ESCAPE '!')`;
+    const params=[sessionId,userId,filters.status,filters.search];
+    const [count]=await this.db.query('SELECT COUNT_BIG(*) total '+from,params);
     const rows: Array<
       Revision & {
         id: string;
@@ -68,13 +82,11 @@ export class RepositoryAccessService {
         nextAttemptAt: Date;
       }
     > = await this.db.query(
-      `SELECT TOP(50) j.id,j.sessionId,j.status,j.errorCode,j.attempts,j.leaseToken,j.updatedAt,j.nextAttemptAt,CONVERT(varchar(33),j.updatedAt,126) revisionTime,
+      `SELECT j.id,j.sessionId,j.status,j.errorCode,j.attempts,j.leaseToken,j.updatedAt,j.nextAttemptAt,CONVERT(varchar(33),j.updatedAt,126) revisionTime,
       u.displayName,se.name sessionName,p.name projectName,CASE WHEN j.userId=r.oldInternId THEN 'departing' ELSE 'joining' END role,
       JSON_VALUE(j.effectJson,'$.kind') outcome,sr.ownerLogin,sr.repoName
-      FROM repository_access_jobs j JOIN participation_replacements r ON r.id=j.replacementId JOIN assignments a ON a.id=r.newAssignmentId
-      JOIN users u ON u.id=j.userId JOIN internship_sessions se ON se.id=j.sessionId JOIN projects p ON p.id=a.projectId
-      LEFT JOIN session_repositories sr ON sr.sessionId=j.sessionId WHERE ${where} ORDER BY j.updatedAt DESC,j.id`,
-      [sessionId, userId],
+      ${from} ORDER BY j.updatedAt DESC,j.id OFFSET @4 ROWS FETCH NEXT @5 ROWS ONLY`,
+      [...params,(filters.page-1)*filters.pageSize,filters.pageSize],
     );
     const summary: Array<{ status: string; total: number }> =
       await this.db.query(
@@ -107,7 +119,9 @@ export class RepositoryAccessService {
         retryAllowed: ["retry", "waiting_user", "failed"].includes(row.status),
       })),
       summary,
-      limit: 50,
+      limit: filters.pageSize,
+      page:filters.page,pageSize:filters.pageSize,total:Number(count.total),
+      summaryScope:'All jobs in the authorized session/user scope, independent of list search/status filters.',
     };
   }
   async retry(

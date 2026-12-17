@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { AgentRuntimeError } from '../contracts/agent-errors';
 import type {AiExecutionEnvelope} from '../../ai/execution/execution-contracts';
+import type { DomainWorkers } from '../../operations/domain-workers.service';
 
 export interface AgentRunRecord {
   id: string;actorId: string;requestId: string;requestHash: string;agentId: string;agentVersion: string;promptVersion: string;policyVersion: string;
@@ -11,6 +12,7 @@ export interface AgentRunRecord {
   errorCode: string|null;retryable: boolean;leaseOwner: string|null;leaseExpiresAt: Date|null;deadlineAt: Date;createdAt: Date;updatedAt: Date;
 }
 export interface AgentLease { runId: string;owner: string;actorId: string }
+export type AgentLeaseBudget = Pick<AgentRunRecord,'stepCount'|'reservedTokens'>;
 export interface CreateAgentState {
   actorId: string;requestId: string;agentId: string;agentVersion: string;promptVersion: string;policyVersion: string;input: Record<string,unknown>;
 }
@@ -18,6 +20,7 @@ export const stateHash = (value: string) => createHash('sha256').update(value,'u
 const fail = (code: string): never => { throw new AgentRuntimeError(code); };
 const uuid = (value: string) => /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value);
 const json = (value: unknown,max: number) => { const text = JSON.stringify(value); if (!text || text.length>max || value===null || typeof value!=='object') fail('AGENT_STATE_INVALID'); return text; };
+const liveLease = "id=@0 AND actorId=@1 AND leaseOwner=@2 AND status='running' AND leaseExpiresAt>SYSUTCDATETIME() AND deadlineAt>SYSUTCDATETIME()";
 
 /** Trusted persistence port; actor/resource authorization belongs to the runtime service before calling it. */
 @Injectable()
@@ -40,14 +43,17 @@ export class AgentStateStore {
     const [row]: AgentRunRecord[] = await this.db.query('SELECT * FROM agent_runs WHERE id=@0 AND actorId=@1',[id,actorId]);
     if (!row) fail('AGENT_RUN_NOT_FOUND'); return row;
   }
-  async claim(id: string,leaseMs=30000,resume=false): Promise<AgentLease> {
+  async claim(id: string,leaseMs=30000,resume=false,knowledgeWorkers?:DomainWorkers): Promise<AgentLease> {
     if (!uuid(id)||!Number.isInteger(leaseMs)||leaseMs<1000||leaseMs>60000) fail('AGENT_INPUT_INVALID');
     return this.db.transaction(async em => {
+      // Only the read-only knowledge runtime supplies this narrow operational authority.
+      if (knowledgeWorkers && !await knowledgeWorkers.beforeClaim(em,'knowledge_recovery')) throw new AgentRuntimeError('AGENT_WORKER_PAUSED',true);
       const [row]: Array<AgentRunRecord&{expired:number;activeLease:number}> = await em.query(`SELECT *,
         CASE WHEN deadlineAt<=SYSUTCDATETIME() THEN 1 ELSE 0 END expired,
         CASE WHEN leaseExpiresAt>SYSUTCDATETIME() THEN 1 ELSE 0 END activeLease
         FROM agent_runs WITH(UPDLOCK,HOLDLOCK) WHERE id=@0`,[id]);
       if (!row) fail('AGENT_RUN_NOT_FOUND');
+      if (knowledgeWorkers && row.agentId !== 'knowledge-assistant') fail('AGENT_RUN_NOT_FOUND');
       if (row.status==='succeeded'||row.status==='cancelled'||(row.status==='failed'&&(!resume||!row.retryable))) fail('AGENT_RUN_TERMINAL');
       if (row.expired) fail('AGENT_RUN_EXPIRED');
       if (row.status==='running'&&row.activeLease) fail('AGENT_RUN_BUSY');
@@ -58,23 +64,29 @@ export class AgentStateStore {
       return { runId:id,owner,actorId:row.actorId.toLowerCase() };
     });
   }
-  async assertLease(lease: AgentLease,em: EntityManager=this.db.manager): Promise<AgentRunRecord> {
-    const [row]: AgentRunRecord[] = await em.query(`SELECT * FROM agent_runs WITH(UPDLOCK,HOLDLOCK) WHERE id=@0 AND actorId=@1
-      AND leaseOwner=@2 AND status='running' AND leaseExpiresAt>SYSUTCDATETIME() AND deadlineAt>SYSUTCDATETIME()`,[lease.runId,lease.actorId,lease.owner]);
+  async assertLease(lease: AgentLease,em: EntityManager=this.db.manager): Promise<AgentLeaseBudget> {
+    const [row]: AgentLeaseBudget[] = await em.query(`SELECT stepCount,reservedTokens FROM agent_runs WITH(UPDLOCK,HOLDLOCK) WHERE ${liveLease}`,[lease.runId,lease.actorId,lease.owner]);
     if (!row) fail('AGENT_LEASE_LOST'); return row;
   }
+  /** One atomic UPDATE owns the same actor/owner/status/deadline fence as assertLease. */
+  private async fencedMutation(lease:AgentLease,changes:string,parameters:unknown[]) {
+    const rows:Array<{id:string}>=await this.db.query(`UPDATE agent_runs SET ${changes} OUTPUT INSERTED.id WHERE ${liveLease}`,[lease.runId,lease.actorId,lease.owner,...parameters]);
+    if(!rows.length)fail('AGENT_LEASE_LOST');
+  }
   async heartbeat(lease: AgentLease,leaseMs=30000) {
-    return this.db.transaction(async em => { await this.assertLease(lease,em); await em.query('UPDATE agent_runs SET leaseExpiresAt=DATEADD(millisecond,@1,SYSUTCDATETIME()),updatedAt=SYSUTCDATETIME() WHERE id=@0',[lease.runId,leaseMs]); });
+    if(!Number.isInteger(leaseMs)||leaseMs<1000||leaseMs>60000)fail('AGENT_INPUT_INVALID');
+    await this.fencedMutation(lease,'leaseExpiresAt=DATEADD(millisecond,@3,SYSUTCDATETIME()),updatedAt=SYSUTCDATETIME()',[leaseMs]);
   }
   async consume(lease: AgentLease,budget:{maxSteps:number;maxTokens:number},tokens:number) {
-    if (!Number.isInteger(tokens)||tokens<0) fail('AGENT_INPUT_INVALID');
-    return this.db.transaction(async em => {
-      const row = await this.assertLease(lease,em);
-      if (row.stepCount>=budget.maxSteps) fail('AGENT_STEP_BUDGET');
-      if (row.reservedTokens+tokens>budget.maxTokens) fail('AGENT_TOKEN_BUDGET');
-      await em.query('UPDATE agent_runs SET stepCount=stepCount+1,reservedTokens=reservedTokens+@1,updatedAt=SYSUTCDATETIME() WHERE id=@0',[lease.runId,tokens]);
-      return row.stepCount+1;
-    });
+    if (![tokens,budget.maxSteps,budget.maxTokens].every(value=>Number.isSafeInteger(value)&&value>=0)) fail('AGENT_INPUT_INVALID');
+    const [updated]:Array<{stepCount:number}>=await this.db.query(`UPDATE agent_runs SET stepCount=stepCount+1,reservedTokens=reservedTokens+@3,updatedAt=SYSUTCDATETIME()
+      OUTPUT INSERTED.stepCount WHERE ${liveLease} AND stepCount<@4 AND reservedTokens+@3<=@5`,[lease.runId,lease.actorId,lease.owner,tokens,budget.maxSteps,budget.maxTokens]);
+    if(updated)return updated.stepCount;
+    // Error classification only; no retry or mutation follows this read. Success costs one statement.
+    const row=await this.assertLease(lease);
+    if(row.stepCount>=budget.maxSteps)fail('AGENT_STEP_BUDGET');
+    if(row.reservedTokens+tokens>budget.maxTokens)fail('AGENT_TOKEN_BUDGET');
+    return fail('AGENT_LEASE_LOST');
   }
   async executeTool<T>(lease: AgentLease,callKey: string,toolName: string,args: unknown,effect:(em:EntityManager)=>Promise<T>): Promise<T> {
     const argsHash = stateHash(json(args,4000));
@@ -108,14 +120,11 @@ export class AgentStateStore {
   async recordUsage(lease: AgentLease,input: number|null,output: number|null) {
     const valid = (value:number|null) => value===null || (Number.isSafeInteger(value)&&value>=0);
     if (!valid(input)||!valid(output)) fail('AGENT_USAGE_INVALID');
-    await this.db.transaction(async em => {
-      await this.assertLease(lease,em);
-      await em.query('UPDATE agent_runs SET inputTokens=CASE WHEN @1 IS NULL THEN inputTokens ELSE COALESCE(inputTokens,0)+@1 END,outputTokens=CASE WHEN @2 IS NULL THEN outputTokens ELSE COALESCE(outputTokens,0)+@2 END WHERE id=@0',[lease.runId,input,output]);
-    });
+    await this.fencedMutation(lease,'inputTokens=CASE WHEN @3 IS NULL THEN inputTokens ELSE COALESCE(inputTokens,0)+@3 END,outputTokens=CASE WHEN @4 IS NULL THEN outputTokens ELSE COALESCE(outputTokens,0)+@4 END',[input,output]);
   }
   async fail(lease: AgentLease,code:string,retryable=false) {
     if (!/^[A-Z0-9_]{1,64}$/.test(code)) fail('AGENT_INPUT_INVALID');
-    await this.db.transaction(async em => { await this.assertLease(lease,em); await em.query("UPDATE agent_runs SET status='failed',errorCode=@1,retryable=@2,leaseOwner=NULL,leaseExpiresAt=NULL,updatedAt=SYSUTCDATETIME() WHERE id=@0",[lease.runId,code,retryable]); });
+    await this.fencedMutation(lease,"status='failed',errorCode=@3,retryable=@4,leaseOwner=NULL,leaseExpiresAt=NULL,updatedAt=SYSUTCDATETIME()",[code,retryable]);
   }
   async expire(lease: AgentLease) {
     // The executor's hard timer has fired. Do not re-check a second machine's clock here:

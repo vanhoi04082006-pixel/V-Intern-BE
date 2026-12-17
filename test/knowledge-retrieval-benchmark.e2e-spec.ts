@@ -1,3 +1,4 @@
+import { writeCliLine } from '../src/scripts/cli-output';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
@@ -112,7 +113,7 @@ describe('SQL knowledge retrieval synthetic benchmark', () => {
   afterAll(async () => {
     const elapsed = samples.map((sample) => sample.elapsedMs).sort((a, b) => a - b);
     const percentile = (fraction: number) => elapsed.length ? elapsed[Math.max(0, Math.ceil(elapsed.length * fraction) - 1)] : null;
-    console.log('AI_RETRIEVAL_BENCHMARK', JSON.stringify({ datasetVersion: 'synthetic-lexical-v1', corpusRows: 1011,
+    writeCliLine('AI_RETRIEVAL_BENCHMARK', JSON.stringify({ datasetVersion: 'synthetic-lexical-v1', corpusRows: 1011,
       modelCalls: 0, semanticQuality: 'NOT_EVALUATED', pricing: 'NOT_APPLICABLE', measurements: samples,
       latencyMs: { p50: percentile(0.5), p95: percentile(0.95), p99: percentile(0.99) },
       scope: 'One disposable SQL instance; request latency includes authorization. No load/scale SLA asserted.' }));

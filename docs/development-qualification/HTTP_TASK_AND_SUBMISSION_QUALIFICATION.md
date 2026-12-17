@@ -1,0 +1,19 @@
+# Task assignment and submission HTTP qualification — 07/12/2026
+
+Current bounded functional scope: HTTP/framework78 tests, actual task-assignment SQL3 and actual unmanaged-submission SQL3 PASS. Full original Backend lint0 and strict typecheck pass after these fixtures. Current final complete-source browser qualification becomes pending again because these new test/tool files change its pinned source fingerprint. The preceding seven-case video/SQL result remains retained for its exact scope; the Frontend build itself is unchanged.
+
+`http-task-assignment-workload.cjs` uses the existing managing-principal task API, exact task/project/version and one assignment PATCH, followed by independent assignee authentication/readback. It claims each task before dispatch and never replays unknown mutation outcomes. Private tokens stay inside the scenario. Four native tests verify scope/version/authorization/readback/duplicate behavior and the16MiB aggregate fixture-text cap. Actual application SQL3 then verifies three tasks, three assignment audits, three update audits, three activities and three own notifications, plus restart persistence, anonymous401, foreign-manager403, assignee management403, stale409 and inactive-assignee409. No model or external integration was called. This covers assigning existing tasks to already placed eligible students; it does not claim project-placement creation or user capacity.
+
+`http-submission-workload.cjs` uses the existing own-task submission API with exact project/assignee/version and expected immutable head SHA (null for the unmanaged fixture), one submission POST and independent submission/task readback. It never confirms an official score or replays an unknown outcome. Six native contract/budget cases and one real loopback five-request case are included in the78-case aggregate. Actual application SQL3 verifies three unmanaged intakes, three review-state/version transitions, three submission audits and three reviewer notifications. No AI run, inference receipt, managed code review, official score or external delivery was created. Restart and401/403/stale409/duplicate409/over-post400 assertions pass with unchanged domain snapshots. The first run retained2 PASS/1 FAIL due to a diagnostic query using singular `task_status_history`; the actual entity table is `task_status_histories`. Correcting the query, without lowering assertions, yields3/3 PASS.
+
+Both workloads execute profile1 with one scenario/five HTTP requests, then profile20 with only two bounded scenarios/ten requests. Their configured virtual-user levels do not prove20 simultaneously active users or20 connections. HTTP intake/assignment completion is not durable AI review completion. Queue time and grading completion remain Unknown where no such job was run. SQL observer samples measure actual query latency only; no synthetic completed-job count is substituted.
+
+Evidence under `.runtime/domain-operations-20261204`:
+
+- `http-native-v11-1796620799177.json`:78/78 native/framework PASS with pinned CJS source/log hashes and resource guard.
+- `http-submission-sql-v1-1796620568829.sql.json`: current actual submission3 PASS; original failure remains `http-submission-sql-v1-1796620474519*`.
+- `http-task-assignment-sql-v1-1796620845860.sql.json`: current actual assignment3 PASS.
+- `http-cv-checks-v1-1796620808229.json`: full original Backend lint0 and strict typecheck PASS.
+- `targeted-qualification-20261207-v26.json`: selected source-pinned qualification scope.
+
+Remaining: managed code-review/grading HTTP orchestration with actual domain worker/strict Mock Agent graphs and bounded external fixtures, complete mixed/failure/recovery/load/soak scenarios, full-role browser journeys and the remaining original development requirements. Real model semantics/fairness/throughput, independent labels, actual offhost/hardware and Production acceptance remain separate. Whole-prompt implementation is not complete.

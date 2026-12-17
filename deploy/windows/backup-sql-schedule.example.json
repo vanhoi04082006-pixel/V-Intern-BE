@@ -1,0 +1,23 @@
+{
+  "kind": "sql-artifacts",
+  "scheduleId": "daily-sql-files",
+  "files": {
+    "node": {"path": "<project>/tools/node.exe", "sha256": "<trusted SHA-256>"},
+    "powerShell": {"path": "<existing shared PowerShell 7>/pwsh.exe", "sha256": "<trusted SHA-256>"},
+    "runner": {"path": "<release>/deploy/windows/Invoke-VInternScheduledBackup.ps1", "sha256": "<trusted SHA-256>"},
+    "authority": {"path": "<release>/deploy/windows/BackupScheduleAuthority.psm1", "sha256": "<trusted SHA-256>"},
+    "storage": {"path": "<release>/deploy/windows/Use-ReleaseStorage.ps1", "sha256": "<trusted SHA-256>"},
+    "job": {"path": "<release>/scripts/backup-sql-job.cjs", "sha256": "<trusted SHA-256>"},
+    "artifactJob": {"path": "<release>/scripts/backup-job.cjs", "sha256": "<trusted SHA-256>"},
+    "sqlProcess": {"path": "<release>/scripts/backup-sql-process.cjs", "sha256": "<trusted SHA-256>"},
+    "sqlBackup": {"path": "<release>/deploy/windows/Backup-VInternSql.ps1", "sha256": "<trusted SHA-256>"},
+    "sqlBudget": {"path": "<release>/deploy/windows/SqlBackupBudget.psm1", "sha256": "<trusted SHA-256>"},
+    "bundle": {"path": "<release>/scripts/backup-bundle.cjs", "sha256": "<trusted SHA-256>"},
+    "projectStorage": {"path": "<release>/scripts/project-storage.cjs", "sha256": "<trusted SHA-256>"},
+    "configuration": {"path": "<project>/private/backup-sql-job.json", "sha256": "<trusted SHA-256>"}
+  },
+  "startBoundary": "2026-12-07T02:00:00+07:00",
+  "intervalMinutes": 1440,
+  "executionMinutes": 30,
+  "output": "<project>/operations/backup-schedules/daily-sql-files-v1"
+}

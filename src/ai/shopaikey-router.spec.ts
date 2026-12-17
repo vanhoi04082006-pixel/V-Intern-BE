@@ -33,6 +33,22 @@ describe('ShopAIKey per-agent routing', () => {
       .not.toBe(gateway().router.policy('cv-analyst', actor));
   });
 
+  it('selects the explicitly compatible reasoning model and avoids the unsupported generic JSON format', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({
+      model: 'gpt-5.4-mini', choices: [{ finish_reason: 'stop', message: { content: '{"ok":true}' } }],
+    }));
+    const compatible = gateway({ SHOPAIKEY_ANALYSIS_MODEL: 'gpt-5.4-mini' }).router;
+    expect(compatible.policy('interview-evaluator', actor)).not.toBe(gateway().router.policy('interview-evaluator', actor));
+    const structured = { ...request, outputSchema: { type: 'object' } };
+    const route = compatible.resolve('interview-evaluator', actor, structured, false);
+    await expect(route.generateStructured(structured)).resolves.toMatchObject({ data: { ok: true } });
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({ model: 'gpt-5.4-mini', response_format: { type: 'json_schema' } });
+    await expect(route.generateStructured(request)).resolves.toMatchObject({ data: { ok: true } });
+    const payload = JSON.parse(String(fetch.mock.calls[1][1]?.body));
+    expect(payload).not.toHaveProperty('response_format');
+    expect(payload.messages[0].content).toContain('Return only the requested JSON object');
+  });
+
   it('routes interview conversation to GPT-5 mini with reasoning parameters and preserves other interactive routes', async () => {
     const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       model: 'gpt-5-mini', choices: [{ finish_reason: 'stop', message: { content: '{}' } }],

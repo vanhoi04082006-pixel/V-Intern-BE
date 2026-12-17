@@ -7,6 +7,9 @@ import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { appConfig } from './config/configuration';
 import { normalizeBodyParserError } from './common/filters/global-exception.filter';
+import { requestAdmission } from './common/request-admission';
+import { processHttpMetrics } from './common/http-metrics';
+import type { Server } from 'node:http';
 
 async function bootstrap(): Promise<void> {
   // Fail-fast secret/config validation — BEFORE any Nest wiring.
@@ -17,6 +20,9 @@ async function bootstrap(): Promise<void> {
     logger: ['error', 'warn', 'log'],
   });
   app.set('trust proxy', config.trustProxyHops);
+  app.enableShutdownHooks();
+  app.use(processHttpMetrics.middleware);
+  app.use(requestAdmission(process.env));
   app.useBodyParser('json', { limit: '1mb' });
   app.use(normalizeBodyParserError);
 
@@ -28,6 +34,7 @@ async function bootstrap(): Promise<void> {
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
+    exposedHeaders: ['X-Speech-Job-Id', 'X-Speech-Prompt-Hash', 'X-Speech-Generation', 'X-Speech-Room-Version', 'Content-Encoding'],
   });
 
   // /api/v1 via global prefix + URI versioning.
@@ -54,6 +61,10 @@ async function bootstrap(): Promise<void> {
   SwaggerModule.setup('api/docs', app, SwaggerModule.createDocument(app, swaggerConfig));
 
   const bindHost = process.env.BIND_HOST?.trim();
+  const requestMs=Number(process.env.API_REQUEST_TIMEOUT_MS??30000),headersMs=Number(process.env.API_HEADERS_TIMEOUT_MS??10000);
+  if(!Number.isSafeInteger(requestMs)||requestMs<1000||requestMs>600000||!Number.isSafeInteger(headersMs)||headersMs<1000||headersMs>requestMs)throw Error('Invalid HTTP transport timeout configuration.');
+  const server=app.getHttpServer() as Server;server.requestTimeout=requestMs;server.headersTimeout=headersMs;
+  processHttpMetrics.attachServer(server);
   if (bindHost) await app.listen(config.port, bindHost);
   else await app.listen(config.port);
   new Logger('Bootstrap').log(`V-Intern API listening on :${config.port} (env=${config.env}) — Swagger at /api/docs`);

@@ -10,8 +10,9 @@ import { AiModule } from "../ai/ai.module";
 import { ReplacementPreviewService } from "./replacement-preview.service";
 import { ReplacementCommandsService } from "./replacement-commands.service";
 import { ReplacementController } from "./replacement.controller";
+import { DomainOperationsModule } from '../operations/domain-operations.module';
 @Module({
-  imports: [RbacModule, RecruitmentModule, AiModule],
+  imports: [DomainOperationsModule, RbacModule, RecruitmentModule, AiModule],
   providers: [
     ParticipationLedger,
     ParticipationService,

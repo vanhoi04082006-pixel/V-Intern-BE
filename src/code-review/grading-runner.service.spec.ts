@@ -74,6 +74,22 @@ describe("Trusted grading result request binding", () => {
   afterEach(() => {
     fetchMock.mockRestore();
   });
+  it('does not dispatch a protected-runner POST when cancellation is already known', async () => {
+    fetchMock.mockRejectedValue(new Error('PRIVATE_SHOULD_NOT_DISPATCH'));
+    const controller=new AbortController();controller.abort(new Error('PRIVATE_CANCEL_REASON'));
+    const result=await runner().grade(input,controller.signal);
+    expect(result).toMatchObject({status:'failed',passed:0,failed:0});
+    expect(fetchMock).not.toHaveBeenCalled();expect(JSON.stringify(result)).not.toContain('PRIVATE_');
+  });
+  it('propagates in-flight cancellation to the transport without treating interruption as failed business tests', async () => {
+    const controller=new AbortController();let observed:AbortSignal|null|undefined;
+    fetchMock.mockImplementation((_url:unknown,init:RequestInit)=>new Promise((_resolve,reject)=>{
+      observed=init.signal;init.signal?.addEventListener('abort',()=>reject(new Error('PRIVATE_RUNNER_DISCONNECTED')),{once:true});
+    }));
+    const pending=runner().grade(input,controller.signal);controller.abort();const result=await pending;
+    expect(observed?.aborted).toBe(true);expect(result).toMatchObject({status:'failed',passed:0,failed:0});
+    expect(JSON.stringify(result)).not.toContain('PRIVATE_');
+  });
 
   it("accepts a signed result bound to the complete request, including a fresh nonce", async () => {
     fetchMock.mockImplementation(async (_url: unknown, init: RequestInit) => {

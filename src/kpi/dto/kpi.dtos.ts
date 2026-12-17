@@ -1,6 +1,14 @@
-import { ApiProperty, PartialType } from '@nestjs/swagger';
-import { IsDateString, IsIn, IsString, Length } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { IsDateString, IsIn, IsOptional, IsString, Length } from 'class-validator';
+import { PaginationQueryDto } from '../../common/pagination/pagination-query.dto';
 import { KPI_PERIOD_STATUSES } from '../kpi-status.machine';
+
+export class ListKpiPeriodsDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ enum: KPI_PERIOD_STATUSES })
+  @IsOptional()
+  @IsIn(KPI_PERIOD_STATUSES as unknown as string[])
+  status?: string;
+}
 
 export class CreateKpiPeriodDto {
   @ApiProperty({ maxLength: 64, example: 'KPI-2026-Q1' })

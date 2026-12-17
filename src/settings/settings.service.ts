@@ -5,6 +5,8 @@ import { AuditService } from '../audit/audit.service';
 import { ActorContext } from '../users/users.service';
 import { SystemSetting } from './entities/system-setting.entity';
 
+export const INTERVIEW_FRAMING_SETTING = 'recruitment.meeting.require_visible_hands';
+
 export interface SettingResponse {
   key: string;
   value: string;
@@ -36,7 +38,10 @@ export class SettingsService {
 
   /** Idempotent upsert; every change is audited. */
   async upsert(input: { key: string; value: string; description?: string }, ctx: ActorContext): Promise<void> {
-    if (input.key === 'ai.runtime') throw new BadRequestException('Use the validated administrator AI configuration endpoint.');
+    if (['ai.runtime', 'ai.local.runtime'].includes(input.key)) throw new BadRequestException('Use the validated administrator AI configuration endpoint.');
+    if (input.key === INTERVIEW_FRAMING_SETTING && !['true', 'false'].includes(input.value)) {
+      throw new BadRequestException('Interview framing requires a boolean.');
+    }
     const existing = await this.repo.findOne({ where: { settingKey: input.key } });
     if (existing) {
       await this.repo.update(

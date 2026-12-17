@@ -5,7 +5,7 @@ import type { AiProvider, AiStructuredRequest, AiTokenUsage } from './ai-provide
 import { GeminiProvider } from './providers/gemini.provider';
 import { ShopAiKeyProvider } from './providers/shopaikey.provider';
 import { estimateGatewayCharge, quoteGatewayRequest, ShopAiKeyBudget } from './shopaikey-budget';
-import { isShopAiKeyRoute, shopAiKeyPolicyVersion, shopAiKeyProfiles, shopAiKeyRoutes, type ShopAiKeyProfile } from './shopaikey-model-registry';
+import { isShopAiKeyRoute, shopAiKeyPolicyVersion, resolveShopAiKeyProfiles, shopAiKeyRoutes, type ShopAiKeyProfile } from './shopaikey-model-registry';
 
 function positiveInt(raw: string | undefined, max: number, name: string): number {
   if (!raw || !/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > max) throw new Error(`Invalid ${name}.`);
@@ -21,11 +21,13 @@ export class ShopAiKeyRouter {
   private readonly budget: ShopAiKeyBudget;
   private readonly allowedActors: Set<string>;
   private readonly enabledRoutes: Set<string>;
+  private readonly profiles: ReturnType<typeof resolveShopAiKeyProfiles>;
 
   constructor(config: ConfigService, db: DataSource) {
     this.key = config.get<string>('SHOPAIKEY_API_KEY', '');
     if (!this.key || /\s/.test(this.key)) throw new Error('Missing or invalid SHOPAIKEY_API_KEY.');
     this.routes = shopAiKeyRoutes(config.get<string>('SHOPAIKEY_ROUTE_OVERRIDES'));
+    this.profiles = resolveShopAiKeyProfiles(config.get<string>('SHOPAIKEY_ANALYSIS_MODEL'));
     const cap = config.get<string>('SHOPAIKEY_OUTPUT_TOKEN_CAP');
     if (cap !== undefined) this.outputCap = positiveInt(cap, 32000, 'SHOPAIKEY_OUTPUT_TOKEN_CAP');
     this.budget = new ShopAiKeyBudget(db, positiveInt(config.get<string>('SHOPAIKEY_BUDGET_MICROCREDITS'), 1_000_000_000, 'SHOPAIKEY_BUDGET_MICROCREDITS'));
@@ -40,15 +42,15 @@ export class ShopAiKeyRouter {
         (this.allowedActors.size && (!actor || !this.allowedActors.has(actor.toLowerCase())))) {
       throw new AiProviderUnavailableError();
     }
-    return shopAiKeyPolicyVersion(route, this.routes[route], this.outputCap);
+    return shopAiKeyPolicyVersion(route, this.routes[route], this.outputCap, this.profiles);
   }
 
   resolve(route: string, actor: string | null, request: AiStructuredRequest<unknown>, allowFallback: boolean): AiProvider {
     this.policy(route, actor);
     if (!isShopAiKeyRoute(route)) throw new AiProviderUnavailableError();
     const selected = this.routes[route];
-    const primary = shopAiKeyProfiles[selected.primary];
-    const fallback = allowFallback && selected.fallback ? shopAiKeyProfiles[selected.fallback] : null;
+    const primary = this.profiles[selected.primary];
+    const fallback = allowFallback && selected.fallback ? this.profiles[selected.fallback] : null;
     if (Boolean(request.document) !== (primary.capability === 'pdf')) throw new AiProviderUnavailableError();
     const minimumTimeoutMs = route === 'interview-coordinator' ? 30_000 : 0;
     return {

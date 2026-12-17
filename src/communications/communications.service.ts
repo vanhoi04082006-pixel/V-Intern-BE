@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import { DataSource, EntityManager } from "typeorm";
 import { MailContent, openMail, renderMail, sealMail } from "./mail-template";
 import { MailEnvelope, MailTransport } from "./mail-transport";
+import { DomainWorkers } from '../operations/domain-workers.service';
 
 interface MailRow {
   id: string;
@@ -37,12 +38,16 @@ export class CommunicationsService
 {
   private timer?: ReturnType<typeof setInterval>;
   private running = false;
+  private stopping = false;
   private readonly logger = new Logger(CommunicationsService.name);
   constructor(
     private readonly db: DataSource,
     private readonly config: ConfigService,
     private readonly transport: MailTransport,
-  ) {}
+    private readonly workers: DomainWorkers = new DomainWorkers(db, config),
+  ) {
+    this.workers.register('mail',this.config.get('NODE_ENV')!=='test'&&this.config.get('MAIL_WORKER_ENABLED','false')==='true',1);
+  }
   private key() {
     const key = this.config.get<string>("MAIL_ENCRYPTION_KEY", "");
     if (Buffer.from(key, "base64").length !== 32)
@@ -111,12 +116,18 @@ export class CommunicationsService
     );
     this.timer.unref();
   }
-  onModuleDestroy() {
+  async onModuleDestroy() {
+    this.stopping=true;this.workers.observe('mail',this.running?1:0,true);
     if (this.timer) clearInterval(this.timer);
+    // The transport has its own bounded timeouts. Do not abort DATA and guess delivery.
+    const deadline=Date.now()+25000;
+    while(this.running&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
   }
   async tick(now?: Date): Promise<number> {
-    if (this.running) return 0;
+    if (this.running || this.stopping) return 0;
     this.running = true;
+    this.workers.observe('mail',1,false,true);
+    let heartbeat:ReturnType<typeof setInterval>|undefined;
     try {
       // A crashed worker may have sent DATA. Preserve uncertainty instead of duplicating mail.
       // Queue availability/resends and all competing workers share the database clock.
@@ -133,16 +144,22 @@ export class CommunicationsService
         "UPDATE mail_outbox SET status='expired',sealedPayload=NULL,updatedAt=@0 WHERE expiresAt<=@0 AND status IN('pending','uncertain','dead','cancelled','accepted')",
         [timestamp],
       );
+      if(!await this.workers.canPoll('mail'))return 0;
       if (!this.transport.configured()) return 0;
       this.key();
       const lease = randomUUID();
-      const jobs: MailRow[] = await this.db.query(
+      const jobs: MailRow[] = await this.db.transaction(async em=>{
+        if(!await this.workers.beforeClaim(em,'mail'))return [];
+        return em.query(
         `;WITH due AS(SELECT TOP(1) * FROM mail_outbox WITH(UPDLOCK,ROWLOCK) WHERE status='pending' AND availableAt<=@0 AND expiresAt>@0 AND attempts<5 ORDER BY availableAt,createdAt)
         UPDATE due SET status='sending',attempts=attempts+1,leaseToken=@1,leaseUntil=DATEADD(second,90,CAST(@0 AS datetime2)),updatedAt=@0 OUTPUT inserted.*`,
         [timestamp, lease],
-      );
+        );
+      });
       if (!jobs.length) return 0;
       const job = jobs[0];
+      heartbeat=setInterval(()=>{void this.db.query("UPDATE mail_outbox SET leaseUntil=DATEADD(second,90,SYSUTCDATETIME()) WHERE id=@0 AND status='sending' AND leaseToken=@1 AND leaseUntil>SYSUTCDATETIME()",[job.id,lease]).catch(()=>undefined);},15000);
+      heartbeat.unref();
       let outcome;
       let envelope: MailEnvelope | undefined;
       try {
@@ -193,7 +210,9 @@ export class CommunicationsService
       });
       return 1;
     } finally {
+      if(heartbeat)clearInterval(heartbeat);
       this.running = false;
+      this.workers.observe('mail',0,this.stopping);
     }
   }
   async list(page = 1) {

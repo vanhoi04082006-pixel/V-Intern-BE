@@ -13,6 +13,7 @@ import { GithubApiError, GithubClient } from "./github-client";
 import { GithubWebhookService } from './github-webhook.service';
 import { GithubRepositoryAccountService } from './github-repository-account.service';
 import { GithubInvitationsService } from './github-invitations.service';
+import { beginRepositoryCreation,confirmRepositoryCreation,failRepositoryCreation,recoverRepositoryCreation,repositoryCreationErrorCode } from './repository-creation-state';
 
 function slug(value: string, fallback: string, max: number) {
   return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase()
@@ -32,6 +33,9 @@ export interface SessionRepository {
   leaseId: string;
   updatedAt: Date;
   errorCode: string | null;
+  creationState?:string;
+  creationRetryCount?:number;
+  nextCreationAttemptAt?:Date|null;
   webhookStatus?: string;
   webhookUpdatedAt?: Date | null;
   webhookErrorCode?: string | null;
@@ -150,8 +154,8 @@ export class GithubRepositoriesService {
       date = session.startDate ? new Date(session.startDate).toISOString().slice(0, 10).replace(/-/g, '') : 'session',
       repoName = existing?.repoName ?? `vintern-${slug(session.projectName ?? '', 'project', 24)}-${slug(session.name ?? session.code, 'session', 28)}-${date}-${sessionId.slice(0, 8).toLowerCase()}`;
     const claimed = await this.db.transaction(async (em) => {
-      const rows: SessionRepository[] = await em.query(
-        "SELECT * FROM session_repositories WITH(UPDLOCK,HOLDLOCK) WHERE sessionId=@0",
+      const rows: Array<SessionRepository&{leaseActive:number}> = await em.query(
+        "SELECT *,CASE WHEN updatedAt>DATEADD(minute,-3,SYSUTCDATETIME()) THEN 1 ELSE 0 END leaseActive FROM session_repositories WITH(UPDLOCK,HOLDLOCK) WHERE sessionId=@0",
         [sessionId],
       );
       const row = rows[0];
@@ -170,17 +174,19 @@ export class GithubRepositoriesService {
       if (row?.status === "ready") return false;
       if (
         row?.status === "provisioning" &&
-        row.updatedAt.getTime() > Date.now() - 180000
+        row.leaseActive===1
       )
         return false;
-      if (row)
+      if (row){
+        await recoverRepositoryCreation(em,sessionId);
         await em.query(
           "UPDATE session_repositories SET status='provisioning',leaseId=@1,errorCode=NULL,updatedAt=SYSUTCDATETIME() WHERE sessionId=@0",
           [sessionId, leaseId],
         );
+      }
       else
         await em.query(
-          "INSERT INTO session_repositories(sessionId,ownerUserId,ownerLogin,repoName,status,leaseId,githubOwnerId) VALUES(@0,@1,@2,@3,'provisioning',@4,@5)",
+          "INSERT INTO session_repositories(sessionId,ownerUserId,ownerLogin,repoName,status,leaseId,githubOwnerId,creationState) VALUES(@0,@1,@2,@3,'provisioning',@4,@5,'unattempted')",
           [
             sessionId,
             credentials.userId,
@@ -193,6 +199,7 @@ export class GithubRepositoriesService {
       return true;
     });
     if (claimed) {
+      let dispatchedAttemptId:string|undefined;
       try {
         const current = await this.client.call<{ id: number; login: string }>(
           "/user",
@@ -210,6 +217,13 @@ export class GithubRepositoriesService {
         } catch (e) {
           if (!(e instanceof GithubApiError) || e.upstreamStatus !== 404)
             throw e;
+          // External readback can outlive a role, owner token or session-lead change.
+          await this.access(sessionId,actorId,true);
+          const [activeActor]=await this.db.query("SELECT id FROM users WHERE id=@0 AND status='active'",[actorId]);
+          if(!activeActor)throw new ForbiddenException('Tài khoản thực hiện đã ngừng hoạt động.');
+          const freshCredentials=await this.auth.token(credentials.userId);
+          if(freshCredentials.token!==credentials.token||String(freshCredentials.connection.githubUserId)!==String(current.id))throw new ConflictException({code:'GITHUB_PROVISION_CONTEXT_CHANGED',message:'Repository owner credentials changed during readback.'});
+          dispatchedAttemptId=await beginRepositoryCreation(this.db,sessionId,leaseId,actorId);
           remote = await this.client.call<RemoteRepo>(
             "/user/repos",
             credentials.token,
@@ -220,6 +234,7 @@ export class GithubRepositoriesService {
               description: marker,
               auto_init: true,
             },
+            [201],
           );
         }
         if (
@@ -232,26 +247,15 @@ export class GithubRepositoriesService {
           throw new ConflictException(
             "Tên repository đã có hoặc không khớp phiên; hệ thống không tự nhận repo khác.",
           );
-        await this.db.query(
-          "UPDATE session_repositories SET status='ready',repoId=@2,ownerLogin=@3,htmlUrl=@4,defaultBranch=@5,errorCode=NULL,updatedAt=SYSUTCDATETIME() WHERE sessionId=@0 AND leaseId=@1",
-          [
-            sessionId,
-            leaseId,
-            remote.id,
-            remote.owner.login,
-            `https://github.com/${remote.owner.login}/${remote.name}`,
-            remote.default_branch,
-          ],
-        );
+        await confirmRepositoryCreation(this.db,sessionId,leaseId,remote);
       } catch (e) {
+        const creationCode=dispatchedAttemptId?await failRepositoryCreation(this.db,sessionId,leaseId,dispatchedAttemptId,e):null;
         await this.db.query(
           "UPDATE session_repositories SET status='failed',errorCode=@2,updatedAt=SYSUTCDATETIME() WHERE sessionId=@0 AND leaseId=@1",
           [
             sessionId,
             leaseId,
-            e instanceof GithubApiError
-              ? String((e.getResponse() as { code: string }).code)
-              : "GITHUB_PROVISION_FAILED",
+            creationCode??repositoryCreationErrorCode(e),
           ],
         );
       }

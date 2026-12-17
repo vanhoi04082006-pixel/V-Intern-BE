@@ -380,6 +380,19 @@ export class RecruitmentService {
     return { ...me, displayName: user?.displayName ?? null, email: user?.email ?? null };
   }
 
+  async getCandidateDossier(targetUserId: string, actor: string) {
+    const profile = await this.getCandidateProfile(targetUserId, actor);
+    const access = await this.permissions.accessSnapshot(actor);
+    const isAdmin = access.roles.has('admin');
+    const canReadApplications = access.permissions.has('applications.manage') && (isAdmin || access.roles.has('instructor'));
+    const applications = canReadApplications ? await this.dataSource.query(`
+      SELECT a.id,a.roundId,r.name AS roundName,a.createdAt
+      FROM cv_applications a INNER JOIN recruitment_rounds r ON r.id=a.roundId
+      WHERE a.userId=@0 AND (@2=1 OR r.ownerId=@1)
+      ORDER BY a.createdAt DESC,a.id`, [targetUserId, actor, isAdmin]) : [];
+    return { ...profile, userId: targetUserId, applications };
+  }
+
   private maxAttempts(): number {
     const raw = Number(this.config.get<number>('recruitment.maxAttempts', RECRUITMENT_MAX_ATTEMPTS_DEFAULT));
     return recruitmentAttemptLimit(raw);

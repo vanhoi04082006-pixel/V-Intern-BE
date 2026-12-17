@@ -5,9 +5,10 @@ import { NotificationPreference } from './entities/notification-preference.entit
 import { NotificationsController } from './notifications.controller';
 import { NotificationsService } from './notifications.service';
 import { LearningAlertsService } from './learning-alerts.service';
+import { DomainOperationsModule } from '../operations/domain-operations.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Notification, NotificationPreference])],
+  imports: [DomainOperationsModule, TypeOrmModule.forFeature([Notification, NotificationPreference])],
   controllers: [NotificationsController],
   providers: [NotificationsService, LearningAlertsService],
   exports: [NotificationsService, LearningAlertsService],

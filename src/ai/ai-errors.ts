@@ -45,7 +45,7 @@ export class AiProviderTimeoutError extends Error {
 export class AiInvalidResponseError extends Error {
   readonly code = 'AI_INVALID_RESPONSE';
   readonly reason: string;
-  constructor(reason: string) {
+  constructor(reason: string,readonly responseComplete:boolean=true) {
     super(`AI response failed validation: ${reason}`);
     this.name = 'AiInvalidResponseError';
     this.reason = reason;
@@ -71,6 +71,17 @@ export class AiProviderError extends Error {
   }
 }
 
+/** Transport policy rejected the target before opening a socket or writing HTTP bytes. */
+export class AiEndpointDeniedError extends AiProviderError {
+  readonly code='AI_ENDPOINT_DENIED';
+  constructor(message='The AI endpoint is outside its deployment network boundary.'){super('request',message,{retryable:false});this.name='AiEndpointDeniedError';}
+}
+/** DNS/family lookup failed before a socket could connect; retry cannot replay an HTTP mutation. */
+export class AiEndpointNotSentError extends AiProviderError {
+  readonly code='AI_ENDPOINT_NOT_SENT';
+  constructor(){super('network','The AI endpoint could not be resolved before connecting.',{retryable:true});this.name='AiEndpointNotSentError';}
+}
+
 /** True for the transient failures the retry helper is allowed to retry. */
 export function isRetryableAiError(err: unknown): boolean {
   return err instanceof AiProviderError && err.retryable;
@@ -83,6 +94,8 @@ export function aiErrorCode(err: unknown): string {
   if (err instanceof AiProviderTimeoutError) return err.code;
   if (err instanceof AiRunInterruptedError) return err.code;
   if (err instanceof AiInvalidResponseError) return err.code;
+  if (err instanceof AiEndpointDeniedError) return err.code;
+  if (err instanceof AiEndpointNotSentError) return err.code;
   if (err instanceof AiProviderError) {
     if (err.kind === 'rate_limited') return 'AI_PROVIDER_RATE_LIMITED';
     if (err.kind === 'auth') return 'AI_PROVIDER_UNAVAILABLE';
