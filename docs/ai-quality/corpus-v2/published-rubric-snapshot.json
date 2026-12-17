@@ -1,0 +1,63 @@
+{
+  "capturedAt": "2026-12-04T04:01:46.3038372Z",
+  "scope": "Read-only published shared career catalog and CV rubric snapshot; no candidate data or credentials",
+  "roles": [
+    {
+      "code": "backend",
+      "name": "Backend Developer",
+      "description": "",
+      "requiredSkillsJson": "[]",
+      "acceptingApplications": true
+    },
+    {
+      "code": "business_analyst",
+      "name": "Business Analyst",
+      "description": "",
+      "requiredSkillsJson": "[]",
+      "acceptingApplications": true
+    },
+    {
+      "code": "frontend",
+      "name": "Frontend Developer",
+      "description": "",
+      "requiredSkillsJson": "[]",
+      "acceptingApplications": true
+    },
+    {
+      "code": "fullstack",
+      "name": "Fullstack Developer",
+      "description": "",
+      "requiredSkillsJson": "[]",
+      "acceptingApplications": true
+    },
+    {
+      "code": "qa",
+      "name": "QA Tester",
+      "description": "",
+      "requiredSkillsJson": "[]",
+      "acceptingApplications": true
+    }
+  ],
+  "rubrics": [
+    {
+      "roundId": "02055713-C4F1-46D9-9DD2-12F22390CD2F",
+      "version": 5,
+      "rubric": "{\"threshold\":60,\"criteria\":{\"content\":{\"weight\":45,\"instructions\":\"Thông tin học tập, kỹ năng Backend (API, cơ sở dữ liệu, xác thực, kiểm thử và Node.js/Java/C# hoặc công nghệ Backend khác nếu có) và dự án/phần việc cụ thể có dẫn chứng; đánh giá phù hợp vị trí thực tập.\"},\"layout\":{\"weight\":25,\"instructions\":\"Bố cục rõ ràng, các mục thông tin được phân chia hợp lý, nội dung không bị chồng lấp hoặc cắt mất.\"},\"presentation\":{\"weight\":15,\"instructions\":\"Trình bày nhất quán, tiêu đề và nội dung phân cấp hợp lý; không yêu cầu kinh nghiệm ngoài mức thực tập.\"},\"readability\":{\"weight\":15,\"instructions\":\"Văn bản đọc được, cỡ chữ và tương phản phù hợp, không có lỗi định dạng làm khó hiểu nội dung.\"}},\"examples\":\"Đánh giá đúng bằng chứng trong CV; CV thiếu hoặc không đọc được cần phản hồi rõ, không tự tạo kinh nghiệm hoặc điểm đạt.\"}"
+    },
+    {
+      "roundId": "DE1B24CA-14C2-4975-B39C-FCB40E057839",
+      "version": 4,
+      "rubric": "{\"threshold\":60,\"criteria\":{\"content\":{\"weight\":45,\"instructions\":\"Thông tin học tập, kỹ năng Backend (API, cơ sở dữ liệu, xác thực, kiểm thử và Node.js/Java/C# hoặc công nghệ Backend khác nếu có) và dự án/phần việc cụ thể có dẫn chứng; đánh giá phù hợp vị trí thực tập.\"},\"layout\":{\"weight\":25,\"instructions\":\"Bố cục rõ ràng, các mục thông tin được phân chia hợp lý, nội dung không bị chồng lấp hoặc cắt mất.\"},\"presentation\":{\"weight\":15,\"instructions\":\"Trình bày nhất quán, tiêu đề và nội dung phân cấp hợp lý; không yêu cầu kinh nghiệm ngoài mức thực tập.\"},\"readability\":{\"weight\":15,\"instructions\":\"Văn bản đọc được, cỡ chữ và tương phản phù hợp, không có lỗi định dạng làm khó hiểu nội dung.\"}},\"examples\":\"Đánh giá đúng bằng chứng trong CV; CV thiếu hoặc không đọc được cần phản hồi rõ, không tự tạo kinh nghiệm hoặc điểm đạt.\"}"
+    },
+    {
+      "roundId": "8DABAE70-B31B-46BD-A59F-2723ABB3474B",
+      "version": 3,
+      "rubric": "{\"threshold\":60,\"criteria\":{\"content\":{\"weight\":45,\"instructions\":\"Thông tin học tập, kỹ năng Frontend (HTML, CSS, JavaScript/TypeScript, React nếu có) và dự án/phần việc cụ thể có dẫn chứng; đánh giá phù hợp vị trí thực tập.\"},\"layout\":{\"weight\":25,\"instructions\":\"Bố cục rõ ràng, các mục thông tin được phân chia hợp lý, nội dung không bị chồng lấp hoặc cắt mất.\"},\"presentation\":{\"weight\":15,\"instructions\":\"Trình bày nhất quán, tiêu đề và nội dung phân cấp hợp lý; không yêu cầu kinh nghiệm ngoài mức thực tập.\"},\"readability\":{\"weight\":15,\"instructions\":\"Văn bản đọc được, cỡ chữ và tương phản phù hợp, không có lỗi định dạng làm khó hiểu nội dung.\"}},\"examples\":\"Đánh giá đúng bằng chứng trong CV; CV thiếu hoặc không đọc được cần phản hồi rõ, không tự tạo kinh nghiệm hoặc điểm đạt.\"}"
+    },
+    {
+      "roundId": "395305FC-32FA-430D-8F66-A231D4D82080",
+      "version": 2,
+      "rubric": "{\"threshold\":60,\"criteria\":{\"content\":{\"weight\":45,\"instructions\":\"Thông tin học tập, kỹ năng Frontend (HTML, CSS, JavaScript/TypeScript, React nếu có) và dự án/phần việc cụ thể có dẫn chứng; đánh giá phù hợp vị trí thực tập.\"},\"layout\":{\"weight\":25,\"instructions\":\"Bố cục rõ ràng, các mục thông tin được phân chia hợp lý, nội dung không bị chồng lấp hoặc cắt mất.\"},\"presentation\":{\"weight\":15,\"instructions\":\"Trình bày nhất quán, tiêu đề và nội dung phân cấp hợp lý; không yêu cầu kinh nghiệm ngoài mức thực tập.\"},\"readability\":{\"weight\":15,\"instructions\":\"Văn bản đọc được, cỡ chữ và tương phản phù hợp, không có lỗi định dạng làm khó hiểu nội dung.\"}},\"examples\":\"Đánh giá đúng bằng chứng trong CV; CV thiếu hoặc không đọc được cần phản hồi rõ, không tự tạo kinh nghiệm hoặc điểm đạt.\"}"
+    }
+  ]
+}

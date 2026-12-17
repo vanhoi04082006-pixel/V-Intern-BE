@@ -1,0 +1,5 @@
+tree abbd63cdf372f908229323809650d281483fc0e3
+author Synthetic Fixture <fixture@example.invalid> 0 +0000
+committer Synthetic Fixture <fixture@example.invalid> 0 +0000
+
+Immutable synthetic qualification case

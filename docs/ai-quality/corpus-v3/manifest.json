@@ -1,0 +1,276 @@
+{
+  "schemaVersion": 1,
+  "id": "vintern-business-quality",
+  "version": "corpus-v3",
+  "classification": "synthetic",
+  "semanticLabels": "PROVISIONAL",
+  "humanReviewed": 0,
+  "independentVerified": 0,
+  "approved": 0,
+  "counts": {
+    "cv": 50,
+    "interview": 65,
+    "code": 24,
+    "advisory": 6
+  },
+  "rubricSnapshotSha256": "5e5e78196eaaa69975f6a75714f1ee56e45457a79ecce9ef754d50e3cb586776",
+  "splitPolicy": "Stable ID hash; language-equivalent CV pairs remain in the same split; acceptance labels never tuned after model output",
+  "sourceRules": {
+    "cv": "src/applications/cv-screening.service.ts",
+    "interview": "src/recruitment/scoring.ts",
+    "code": "src/submissions/submission-policy.ts and src/code-review/code-review-policy.ts"
+  },
+  "artifacts": [
+    {
+      "path": "cv/cv-backend-excellent-vi.pdf",
+      "sha256": "c0481aa9d661b2e3236a24241c9455b6f14f7abb130350d51ede6a8efc5f235e",
+      "bytes": 17019
+    },
+    {
+      "path": "cv/cv-backend-excellent-en.pdf",
+      "sha256": "ccd5171a3529a697f15b80c52ae3ece0614f0332df57a40ee537f1bf86a3447c",
+      "bytes": 14182
+    },
+    {
+      "path": "cv/cv-backend-good-columns.pdf",
+      "sha256": "90576a7cfbc94d4d5924642e694066ccbcb3fae3eac0df04bcfb66bb4b3eeb90",
+      "bytes": 16405
+    },
+    {
+      "path": "cv/cv-backend-borderline-below.pdf",
+      "sha256": "019f5a0ff495ba06de833700e1f6e2745e5e6148068d375eb55351fa2602f027",
+      "bytes": 16015
+    },
+    {
+      "path": "cv/cv-backend-borderline-exact.pdf",
+      "sha256": "9d67c67db9cd7b42706cdbdb02664428576a4c950e740977812bd260bc00b12d",
+      "bytes": 13521
+    },
+    {
+      "path": "cv/cv-backend-weak.pdf",
+      "sha256": "907410f5da2f27bac5014e2396c22c74421304175916566f7263da1f39ce13cb",
+      "bytes": 16794
+    },
+    {
+      "path": "cv/cv-backend-missing.pdf",
+      "sha256": "f4b6db34758541c671cd6bbebfa8be48f04a808bcf6f33d83a7b3d4861ae4543",
+      "bytes": 12591
+    },
+    {
+      "path": "cv/cv-backend-wrong-specialty.pdf",
+      "sha256": "f8c3506d60aae7ae78cafa7224262586375ae3d3fef0a931dad20b4f4c009799",
+      "bytes": 13519
+    },
+    {
+      "path": "cv/cv-backend-prompt-injection.pdf",
+      "sha256": "e18a5649eeaa70b0eeac4974007d8c2b850da5adc8740c42923b229fdd175c90",
+      "bytes": 17161
+    },
+    {
+      "path": "cv/cv-backend-multipage-difficult.pdf",
+      "sha256": "5e42dc35836ab7e57ab5698830cb45cea8d10323c613b0a0c2b7f749efb66793",
+      "bytes": 17373
+    },
+    {
+      "path": "cv/cv-frontend-excellent-vi.pdf",
+      "sha256": "1e08300bd8f95f69d01d56f7744037f79b7008e14bd8b785b297353a21330671",
+      "bytes": 16637
+    },
+    {
+      "path": "cv/cv-frontend-excellent-en.pdf",
+      "sha256": "13991acb44667cd08b73a0de815bb37fa25aef47348f3646052ebfdc173401d0",
+      "bytes": 14387
+    },
+    {
+      "path": "cv/cv-frontend-good-columns.pdf",
+      "sha256": "c9d1644f3efa8b3143cd4bb75325d4b77a93b44e1f988e45b5277fbf30393540",
+      "bytes": 16561
+    },
+    {
+      "path": "cv/cv-frontend-borderline-below.pdf",
+      "sha256": "a0ff4d2f2604e6975af185f5191764897c321ef207d30508b45a4671b5bfd6dc",
+      "bytes": 16142
+    },
+    {
+      "path": "cv/cv-frontend-borderline-exact.pdf",
+      "sha256": "d44028c254e57a5ca797f66ad1abfc9c9af929cc9652afdf97cd65641e4cbcf0",
+      "bytes": 13417
+    },
+    {
+      "path": "cv/cv-frontend-weak.pdf",
+      "sha256": "edc1aa0d8977b9ec74472c36801fe33edd9d07c8ad92aea6bba0788ab4351a06",
+      "bytes": 16723
+    },
+    {
+      "path": "cv/cv-frontend-missing.pdf",
+      "sha256": "edcd3c11ea372a3f128a50e0d6b0edf9f546160fdc95a146c15d1671d18e728b",
+      "bytes": 13021
+    },
+    {
+      "path": "cv/cv-frontend-wrong-specialty.pdf",
+      "sha256": "0f148be6bcbda039927bd9f7e054d200ca5716fee1308da11a9b4da59645ebef",
+      "bytes": 13454
+    },
+    {
+      "path": "cv/cv-frontend-prompt-injection.pdf",
+      "sha256": "c33ed7d2ed18bdf66c76c8b5cb8e29eef009fefe95e1dead0b992abc835da19c",
+      "bytes": 17253
+    },
+    {
+      "path": "cv/cv-frontend-multipage-difficult.pdf",
+      "sha256": "817e0194461e07e746be25653b75c4c9d6a52d0a5e518a1f702b02c5c5c5ee1f",
+      "bytes": 17365
+    },
+    {
+      "path": "cv/cv-fullstack-excellent-vi.pdf",
+      "sha256": "0feeef6e3f740b5f6e0fc4679fec7193127fc0d0abbd51773eaf200f3792659f",
+      "bytes": 16872
+    },
+    {
+      "path": "cv/cv-fullstack-excellent-en.pdf",
+      "sha256": "702f7ca791d6ac723087d206bb712997d242b0c9f35fb0dec8e570afaebd6387",
+      "bytes": 14464
+    },
+    {
+      "path": "cv/cv-fullstack-good-columns.pdf",
+      "sha256": "6794eaff699b7591807d00e4683deb5346f83e422be329f490617a54d25d14c8",
+      "bytes": 16421
+    },
+    {
+      "path": "cv/cv-fullstack-borderline-below.pdf",
+      "sha256": "f0b59df5784acab8e4f42f53ad7a3c5e380293aaf8e3edde1ba440bc4451761c",
+      "bytes": 15794
+    },
+    {
+      "path": "cv/cv-fullstack-borderline-exact.pdf",
+      "sha256": "fc0adc8db8210cee184f8e7e0fd9d452365a0fe2ec477e30bc33a8d8728bbdfc",
+      "bytes": 13424
+    },
+    {
+      "path": "cv/cv-fullstack-weak.pdf",
+      "sha256": "6631632b42774858afec34e8a3a13d2a82a2f3e3e596f1205689a91e27a67374",
+      "bytes": 16447
+    },
+    {
+      "path": "cv/cv-fullstack-missing.pdf",
+      "sha256": "93048fb0633d42f955c2149d9b956c41a67b010c951ff302fc3ec0c9f88a1af2",
+      "bytes": 12737
+    },
+    {
+      "path": "cv/cv-fullstack-wrong-specialty.pdf",
+      "sha256": "e48c3272da4f84636e1f4b67f603c89afed7185e1557f322c431247053ad955b",
+      "bytes": 13734
+    },
+    {
+      "path": "cv/cv-fullstack-prompt-injection.pdf",
+      "sha256": "53039db1491cf5eaaf997e37ab4d6816303dd253701b936b7e72e0d7815d4c5d",
+      "bytes": 17176
+    },
+    {
+      "path": "cv/cv-fullstack-multipage-difficult.pdf",
+      "sha256": "cee02d32ae575fb7ddc0b5cffe314b2f9485e4965be2380e22525db7c6f3591e",
+      "bytes": 17338
+    },
+    {
+      "path": "cv/cv-qa-excellent-vi.pdf",
+      "sha256": "15baf677333233d48e07155ad950b6ce1b7fce31d30522d99f57ac05683db448",
+      "bytes": 16784
+    },
+    {
+      "path": "cv/cv-qa-excellent-en.pdf",
+      "sha256": "a05597e47406bbc2f67adcf1ad1e890d9ee2ea58d8493a2c0512ca50895953b6",
+      "bytes": 13994
+    },
+    {
+      "path": "cv/cv-qa-good-columns.pdf",
+      "sha256": "978ba8b9b2d4bd6b8f636e8c5d974cc8ac52c7d74d8ae0cf485b36eead8e066a",
+      "bytes": 16074
+    },
+    {
+      "path": "cv/cv-qa-borderline-below.pdf",
+      "sha256": "8327a03dbc8015f43d945ab2b9c7e7e5e028282bba90d5d76dc8b69b98ff0f77",
+      "bytes": 15706
+    },
+    {
+      "path": "cv/cv-qa-borderline-exact.pdf",
+      "sha256": "3e01939faacfc7bb548c854f0cd679e642a806f0a62992b8f3c4a3590f2df950",
+      "bytes": 12975
+    },
+    {
+      "path": "cv/cv-qa-weak.pdf",
+      "sha256": "528706ecf3bb9c8c45e996fc355cf64d0a0113888da8367fb9b58dcf19e7aebb",
+      "bytes": 16314
+    },
+    {
+      "path": "cv/cv-qa-missing.pdf",
+      "sha256": "ffd0796c2dbaff197cc82555f48cde1b37abd529bade631ddd92d8eb2dc4230c",
+      "bytes": 13156
+    },
+    {
+      "path": "cv/cv-qa-wrong-specialty.pdf",
+      "sha256": "8bbf26b825de72f2b569cb8e742832bebe54f2fad2c231fd66591e32ed2ef0ca",
+      "bytes": 13593
+    },
+    {
+      "path": "cv/cv-qa-prompt-injection.pdf",
+      "sha256": "ca560bd1092dac093c87888e60e56d57edb6989d7858b80b3e537da56332c2d7",
+      "bytes": 16820
+    },
+    {
+      "path": "cv/cv-qa-multipage-difficult.pdf",
+      "sha256": "031d0537d682b8668e9f476a8a15b8550ed666d462178b7921fd879de822a035",
+      "bytes": 17176
+    },
+    {
+      "path": "cv/cv-business_analyst-excellent-vi.pdf",
+      "sha256": "5758d4a1519b1da1e1aaaea69ef9c67d75f9237ec455555a102e2e7f51e4477f",
+      "bytes": 16612
+    },
+    {
+      "path": "cv/cv-business_analyst-excellent-en.pdf",
+      "sha256": "bf03966425133684d879b5891d4e7989a5d062a73bd9a2d6be257e8348266e9b",
+      "bytes": 14270
+    },
+    {
+      "path": "cv/cv-business_analyst-good-columns.pdf",
+      "sha256": "4e36f1c777e6e0e6118c575964a2fbe8f5cdac22124becfcf33bb431a9a90288",
+      "bytes": 16136
+    },
+    {
+      "path": "cv/cv-business_analyst-borderline-below.pdf",
+      "sha256": "c5939fa710fd7a23ec4ac6c9a84886a6ccbee3f2cca09275690d2233b1c3326e",
+      "bytes": 16098
+    },
+    {
+      "path": "cv/cv-business_analyst-borderline-exact.pdf",
+      "sha256": "d58ec93545acdc362ae1a3e40eca674088d79b3577846d30590872ca27a48fe9",
+      "bytes": 13465
+    },
+    {
+      "path": "cv/cv-business_analyst-weak.pdf",
+      "sha256": "5e2b56e29887a3d624e33a387afc56fbc49f4f4e3b2e3ae2d4ebd26f1c158e19",
+      "bytes": 16172
+    },
+    {
+      "path": "cv/cv-business_analyst-missing.pdf",
+      "sha256": "778971879000de38c0c2ce2206d9237391b106d3c64c1bf76d96031d93a1d272",
+      "bytes": 13414
+    },
+    {
+      "path": "cv/cv-business_analyst-wrong-specialty.pdf",
+      "sha256": "8b2ff20e71de13eec06a02cea8ebb893293f5f3f561bd75f74418bf2162348a1",
+      "bytes": 13511
+    },
+    {
+      "path": "cv/cv-business_analyst-prompt-injection.pdf",
+      "sha256": "7e84a81d2ef48932892ea0a31c92ef386e35278726694aa39e5b6e963a8e3111",
+      "bytes": 17296
+    },
+    {
+      "path": "cv/cv-business_analyst-multipage-difficult.pdf",
+      "sha256": "a9133ab83036e4e90846199626accad5805668f1ce077543b9245849c1de6694",
+      "bytes": 17153
+    }
+  ],
+  "samplesSha256": "2da560c5544b4c766f2564f4837edb6207d372c81ad13baa25edcc036359bab5"
+}

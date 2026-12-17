@@ -1,0 +1,17 @@
+diff --git a/subject.cjs b/subject.cjs
+new file mode 100644
+--- /dev/null
++++ b/subject.cjs
+@@ -0,0 +1,3 @@
++module.exports = function(rows) {
++  return "<p>"+rows+"</p>";
++};
+diff --git a/subject.test.cjs b/subject.test.cjs
+new file mode 100644
+--- /dev/null
++++ b/subject.test.cjs
+@@ -0,0 +1,4 @@
++const {test}=require("node:test"),assert=require("node:assert/strict"),subject=require("./subject.cjs");
++test("published fixture requirement",async()=>{
++  assert.equal(subject("<script>x</script>"),"<p>&lt;script&gt;x&lt;/script&gt;</p>");
++});
