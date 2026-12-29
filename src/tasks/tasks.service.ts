@@ -82,7 +82,13 @@ export interface TaskResponse {
   sprint?: { id: string; code: string; name: string; status: string };
   repository?: { status: string; fullName: string } | null;
   assignee?: { id: string; displayName: string; email: string };
+  review?: { sessionName: string | null; studentName: string | null; submissionStatus: string | null; evaluationStatus: string | null; submittedAt: Date | null };
 }
+
+const latestSubmission = `SELECT TOP(1) sub.id, sub.status, sub.headSha, sub.submittedAt
+  FROM task_submissions sub WHERE sub.taskId=t.id ORDER BY sub.submittedAt DESC, sub.id DESC`;
+const currentEvaluation = `SELECT TOP(1) r.status FROM submission_code_reviews r
+  WHERE r.submissionId=submission.id AND r.headSha=submission.headSha ORDER BY r.createdAt DESC, r.id DESC`;
 
 export interface TaskCommentResponse {
   id: string;
@@ -238,6 +244,7 @@ export class TasksService {
       sessionId?: string;
       assigneeId?: string;
       status?: string;
+      reviewStage?: 'ready' | 'attention' | 'all';
       priority?: string;
       dueFrom?: string;
       dueTo?: string;
@@ -282,6 +289,12 @@ export class TasksService {
       });
     }
     if (q.status) qb.andWhere('t.status = :status', { status: q.status });
+    if (q.reviewStage === 'ready' || q.reviewStage === 'attention') {
+      const ready = q.reviewStage === 'ready' ? "evaluation.status = 'awaiting_instructor'" : "(evaluation.status IS NULL OR evaluation.status <> 'awaiting_instructor')";
+      qb.andWhere(`t.status = 'review' AND EXISTS (SELECT 1 FROM task_submissions submission
+        OUTER APPLY (${currentEvaluation}) evaluation WHERE submission.status='submitted' AND ${ready}
+        AND submission.id = (SELECT TOP(1) sub.id FROM task_submissions sub WHERE sub.taskId=t.id ORDER BY sub.submittedAt DESC, sub.id DESC))`);
+    }
     if (q.priority) qb.andWhere('t.priority = :priority', { priority: q.priority });
     if (q.dueFrom) qb.andWhere('t.dueDate >= :dueFrom', { dueFrom: new Date(q.dueFrom) });
     if (q.dueTo) qb.andWhere('t.dueDate <= :dueTo', { dueTo: new Date(q.dueTo) });
@@ -292,17 +305,20 @@ export class TasksService {
     qb.addOrderBy('t.createdAt', 'DESC');
     qb.skip((q.page - 1) * q.pageSize).take(q.pageSize);
     const [items, total] = await qb.getManyAndCount();
-    return { items: await this.listDelivery(items), total };
+    return { items: await this.listDelivery(items, Boolean(q.reviewStage)), total };
   }
 
   /** Enrich only this already authorized page; never fetch GitHub per card. */
-  private async listDelivery(tasks: Task[]): Promise<TaskResponse[]> {
+  private async listDelivery(tasks: Task[], includeReview: boolean): Promise<TaskResponse[]> {
     if (!tasks.length) return [];
-    const rows: Array<{ taskId: string; sprintId: string | null; sprintCode: string; sprintName: string; sprintStatus: string; repositoryStatus: string | null; ownerLogin: string; repoName: string }> = await this.dataSource.query(
+    const rows: Array<{ taskId: string; sprintId: string | null; sprintCode: string; sprintName: string; sprintStatus: string; repositoryStatus: string | null; ownerLogin: string; repoName: string } & NonNullable<TaskResponse['review']>> = await this.dataSource.query(
       `SELECT t.id AS taskId,sp.id AS sprintId,sp.code AS sprintCode,sp.name AS sprintName,sp.status AS sprintStatus,
         r.status AS repositoryStatus,r.ownerLogin,r.repoName
+        ${includeReview ? ',ss.name sessionName,u.displayName studentName,submission.status submissionStatus,evaluation.status evaluationStatus,submission.submittedAt' : ''}
        FROM tasks t LEFT JOIN sprints sp ON sp.id=t.sprintId
        LEFT JOIN session_repositories r ON r.sessionId=sp.sessionId
+       ${includeReview ? `LEFT JOIN internship_sessions ss ON ss.id=sp.sessionId LEFT JOIN users u ON u.id=t.assigneeId
+         OUTER APPLY (${latestSubmission}) submission OUTER APPLY (${currentEvaluation}) evaluation` : ''}
        WHERE t.deletedAt IS NULL AND t.id IN (${tasks.map((_, i) => `@${i}`).join(',')})`,
       tasks.map(task => task.id),
     );
@@ -313,6 +329,8 @@ export class TasksService {
         ...toTaskResponse(task),
         ...(row?.sprintId ? { sprint: { id: row.sprintId.toLowerCase(), code: row.sprintCode, name: row.sprintName, status: row.sprintStatus } } : {}),
         repository: row?.repositoryStatus ? { status: row.repositoryStatus, fullName: `${row.ownerLogin}/${row.repoName}` } : null,
+        ...(includeReview && row ? { review: { sessionName: row.sessionName, studentName: row.studentName,
+          submissionStatus: row.submissionStatus, evaluationStatus: row.evaluationStatus, submittedAt: row.submittedAt } } : {}),
       };
     });
   }

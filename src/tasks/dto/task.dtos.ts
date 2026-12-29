@@ -193,6 +193,11 @@ export class QueryTasksDto extends PaginationQueryDto {
   @IsUUID('4')
   sessionId?: string;
 
+  @ApiPropertyOptional({ enum: ['ready', 'attention', 'all'] })
+  @IsOptional()
+  @IsIn(['ready', 'attention', 'all'])
+  reviewStage?: 'ready' | 'attention' | 'all';
+
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
   @IsUUID('4')

@@ -223,7 +223,7 @@ export class SessionsService {
 
   async detail(id: string, o: Ownership) {
     const session = await this.getOne(id, o);
-    const [overview, members, milestones, snapshots, progress] = await Promise.all([
+    const [overview, members, milestones, snapshots, progress, lead] = await Promise.all([
       this.listOverview({ id, page: 1, pageSize: 1 }, o),
       this.listMembers(id, o),
       this.listMilestones(id, o),
@@ -233,9 +233,11 @@ export class SessionsService {
         SUM(CASE WHEN t.status = 'review' THEN 1 ELSE 0 END) AS taskReview
         FROM sprints sp LEFT JOIN tasks t ON t.sprintId = sp.id AND t.deletedAt IS NULL
         WHERE sp.sessionId = @0 GROUP BY sp.id, sp.status`, [id]) as Promise<Array<{ id: string; status: string; taskTotal: number; taskDone: number; taskReview: number }>>,
+      session.leadInstructorId ? this.users.findOne({ where: { id: session.leadInstructorId }, select: { displayName: true } }) : null,
     ]);
     return {
       ...toSessionResponse(session),
+      leadInstructorName: lead?.displayName ?? null,
       overview: overview.items[0],
       members,
       milestones,

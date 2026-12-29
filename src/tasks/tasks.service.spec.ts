@@ -271,6 +271,16 @@ describe('task code + focus helpers (spec 11/23)', () => {
 });
 
 describe('tasks.service — list scoping (spec 21/33)', () => {
+  it('filters the review queue before pagination using the latest submitted version and a matching evaluation', async () => {
+    const h = buildHarness({ codes: ['tasks.view'] });
+    await h.service.list({ page: 1, pageSize: 8, reviewStage: 'ready' }, PRINCIPAL);
+    const qb = h.tasksRepo.createQueryBuilder.mock.results[0].value as Record<string, AnyMock>;
+    const clause = qb.andWhere.mock.calls.map((call: unknown[]) => String(call[0])).find((value: string) => value.includes('evaluation.status'));
+    expect(clause).toContain("evaluation.status = 'awaiting_instructor'");
+    expect(clause).toContain('r.headSha=submission.headSha');
+    expect(clause).toContain('ORDER BY sub.submittedAt DESC, sub.id DESC');
+  });
+
   it('loads sprint and repository display data once for only the authorized task page', async () => {
     const h = buildHarness({ codes: ['tasks.view.own'] });
     h.dataSource.query.mockResolvedValue([{ taskId: 'TASK-1', sprintId: 'SPRINT-1', sprintCode: 'SP-1', sprintName: 'Foundation', sprintStatus: 'active', repositoryStatus: 'ready', ownerLogin: 'teacher', repoName: 'vintern-foundation' }]);

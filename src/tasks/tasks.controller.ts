@@ -48,6 +48,7 @@ export class TasksController {
         sessionId: query.sessionId,
         assigneeId: query.assigneeId,
         status: query.status,
+        reviewStage: query.reviewStage,
         priority: query.priority,
         dueFrom: query.dueFrom,
         dueTo: query.dueTo,
