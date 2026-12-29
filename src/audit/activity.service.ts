@@ -38,11 +38,15 @@ export class ActivityService {
     pageSize: number;
     actorId?: string;
     module?: string;
+    search?: string;
   }): Promise<{ items: ActivityEvent[]; total: number }> {
     const qb = this.repo.createQueryBuilder('e');
     if (filters.actorId) qb.andWhere('e.actorId = :actorId', { actorId: filters.actorId });
     if (filters.module) qb.andWhere('e.module = :module', { module: filters.module });
-    qb.orderBy('e.createdAt', 'DESC')
+    if (filters.search?.trim()) qb.andWhere(`(CHARINDEX(:search,e.summary COLLATE Vietnamese_100_CI_AI)>0
+      OR CHARINDEX(:search,e.action COLLATE Vietnamese_100_CI_AI)>0 OR CHARINDEX(:search,e.module COLLATE Vietnamese_100_CI_AI)>0)`,
+    { search: filters.search.trim() });
+    qb.orderBy('e.createdAt', 'DESC').addOrderBy('e.id', 'DESC')
       .skip((filters.page - 1) * filters.pageSize)
       .take(filters.pageSize);
     const [items, total] = await qb.getManyAndCount();

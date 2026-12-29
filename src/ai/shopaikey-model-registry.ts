@@ -38,6 +38,7 @@ const standard = {
   'replacement-advisor': { primary: 'fast', fallback: 'interactive' },
   'instructor-assistant': { primary: 'analysis', fallback: null },
   'knowledge-assistant': { primary: 'interactive', fallback: null },
+  'report-suggestions': { primary: 'interactive', fallback: null },
 } as const satisfies Record<string, ModelRoute>;
 
 export type ShopAiKeyRouteId = keyof typeof standard;

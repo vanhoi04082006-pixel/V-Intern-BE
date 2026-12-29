@@ -6,7 +6,7 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { randomUUID } from "crypto";
-import { DataSource } from "typeorm";
+import { DataSource, type EntityManager } from "typeorm";
 import { PermissionsService } from "../rbac/permissions.service";
 import { GithubAuthService } from "./github-auth.service";
 import { GithubApiError, GithubClient } from "./github-client";
@@ -49,6 +49,19 @@ interface RemoteRepo {
   private: boolean;
   description: string | null;
 }
+interface DeliveryTask {
+  id: string; code: string; title: string; status: string; assignee: string | null;
+  templateCode: string | null;
+  submissionStatus: string | null; repositoryId: string | number | null; headSha: string | null; pullNumber: number | null;
+}
+type MergeState = 'no-pull-request' | 'updated' | 'conflict' | 'checking' | 'open' | 'closed' | 'merged' | 'different-branch' | 'unavailable';
+type CheckState = 'none' | 'passing' | 'failed' | 'pending' | 'unavailable';
+type GithubCheckRuns = { total_count: number; check_runs: Array<{ status: string; conclusion: string | null }> };
+export interface HandoverReceipt { commitSha: string; evidence: string; confirmedAt: Date }
+const shaPattern = /^[a-f0-9]{40}$/i;
+const taskVersions = (tasks: DeliveryTask[]) => JSON.stringify(tasks.map(task => [
+  task.id, task.status, task.submissionStatus, task.repositoryId, task.headSha, task.pullNumber,
+]).sort((left, right) => String(left[0]).localeCompare(String(right[0]))));
 @Injectable()
 export class GithubRepositoriesService {
   constructor(
@@ -130,6 +143,114 @@ export class GithubRepositoriesService {
       members,
       canManage,
     };
+  }
+
+  private async deliveryTasks(sessionId: string, database: DataSource | EntityManager = this.db): Promise<DeliveryTask[]> {
+    return database.query(
+      `SELECT t.id,t.code,t.title,t.status,u.displayName assignee,pt.code templateCode,s.status submissionStatus,s.repositoryId,s.headSha,s.pullNumber
+        FROM tasks t JOIN sprints sp ON sp.id=t.sprintId AND sp.projectId=t.projectId
+        LEFT JOIN users u ON u.id=t.assigneeId
+        LEFT JOIN template_runs tr ON tr.sessionId=sp.sessionId AND tr.projectId=t.projectId
+        LEFT JOIN project_templates pt ON pt.id=tr.templateId
+        OUTER APPLY(SELECT TOP(1) sub.status,sub.repositoryId,sub.headSha,sub.pullNumber
+          FROM task_submissions sub WHERE sub.taskId=t.id ORDER BY sub.submittedAt DESC,sub.id DESC) s
+        WHERE sp.sessionId=@0 AND t.deletedAt IS NULL ORDER BY sp.startDate,t.code`, [sessionId],
+    );
+  }
+
+  private async commitChecks(repoEndpoint: string, sha: string, token: string): Promise<CheckState> {
+    try {
+      const result = await this.client.call<GithubCheckRuns>(`${repoEndpoint}/commits/${sha}/check-runs?per_page=100&filter=latest`, token);
+      const checks = result.check_runs;
+      if (checks.some(check => ['failure', 'cancelled', 'timed_out', 'action_required', 'startup_failure', 'stale'].includes(check.conclusion ?? ''))) return 'failed';
+      if (checks.some(check => check.status !== 'completed')) return 'pending';
+      if (result.total_count !== checks.length || checks.some(check => !['success', 'neutral', 'skipped'].includes(check.conclusion ?? ''))) return 'unavailable';
+      return checks.some(check => check.conclusion === 'success') ? 'passing' : 'none';
+    } catch {
+      return 'unavailable';
+    }
+  }
+
+  async delivery(sessionId: string, actorId: string, full = false) {
+    await this.access(sessionId, actorId, full);
+    const [repository, tasks, receipts] = await Promise.all([
+      this.read(sessionId), this.deliveryTasks(sessionId),
+      this.db.query('SELECT TOP(1) commitSha,evidence,confirmedAt FROM session_product_handovers WHERE sessionId=@0 ORDER BY confirmedAt DESC,id DESC', [sessionId]) as Promise<HandoverReceipt[]>,
+    ]);
+    const total = tasks.length;
+    const completed = tasks.filter(task => task.status === 'done' && task.submissionStatus === 'approved').length;
+    const receipt = receipts[0] ?? null;
+    const branchName = repository?.defaultBranch ?? null;
+    const taskContracts = tasks.map(task => ({ id: task.id, code: task.code, title: task.title, templateCode: task.templateCode }));
+    if (!repository || repository.status !== 'ready' || !repository.repoId || !branchName) {
+      return { branchName, protected: null, headSha: null, integrationChecks: 'none' as const, total, completed, inspectionComplete: false, pullRequests: [], receipt, taskContracts, taskVersions: undefined };
+    }
+    const base = `/repos/${encodeURIComponent(repository.ownerLogin)}/${encodeURIComponent(repository.repoName)}`;
+    const branchEndpoint = `${base}/branches/${encodeURIComponent(branchName)}`;
+    const { token } = await this.auth.token(repository.ownerUserId);
+    const remote = await this.client.call<RemoteRepo>(base, token);
+    if (String(remote.id) !== String(repository.repoId) || remote.default_branch !== branchName) throw new ConflictException('Kho hoặc nhánh mặc định đã thay đổi. Hãy đối chiếu cấu hình phiên.');
+    const branch = await this.client.call<{ protected: boolean; commit: { sha: string } }>(branchEndpoint, token);
+    if (!shaPattern.test(branch.commit.sha)) throw new ServiceUnavailableException('Chưa đọc được phiên bản hiện tại trên GitHub.');
+    // UI reads a bounded batch and says when more remain. Final verification covers every task.
+    const visible = full ? tasks : tasks.slice(0, 30);
+    const pullRequests = [];
+    for (const task of visible) {
+      let state: MergeState = 'no-pull-request';
+      let checks: CheckState = 'none';
+      if (Number.isSafeInteger(task.pullNumber) && task.pullNumber! > 0 && String(task.repositoryId) === String(repository.repoId)) {
+        try {
+          const pull = await this.client.call<{ state: string; merged: boolean; mergeable: boolean | null; merge_commit_sha: string | null; base: { ref: string }; head: { sha: string } }>(`${base}/pulls/${task.pullNumber}`, token);
+          if (pull.base.ref !== branchName) state = 'different-branch';
+          else if (pull.head.sha.toLowerCase() !== task.headSha?.toLowerCase()) state = 'updated';
+          else if (pull.merged && pull.merge_commit_sha && shaPattern.test(pull.merge_commit_sha)) {
+            if (!full) state = 'merged';
+            else {
+              const reach = await this.client.call<{ status: string }>(`${base}/compare/${pull.merge_commit_sha}...${branch.commit.sha}?per_page=1`, token);
+              state = ['identical', 'ahead'].includes(reach.status) ? 'merged' : 'closed';
+            }
+          } else if (pull.state !== 'open') state = 'closed';
+          else state = pull.mergeable === false ? 'conflict' : pull.mergeable === null ? 'checking' : 'open';
+          if (!full && state === 'open' && shaPattern.test(pull.head.sha)) {
+            checks = await this.commitChecks(base, pull.head.sha, token);
+          }
+        } catch {
+          state = 'unavailable';
+        }
+      }
+      pullRequests.push({ taskId: task.id, code: task.code, title: task.title, assignee: task.assignee, state, checks,
+        number: task.pullNumber, url: task.pullNumber && state !== 'no-pull-request' ? `https://github.com/${encodeURIComponent(repository.ownerLogin)}/${encodeURIComponent(repository.repoName)}/pull/${task.pullNumber}` : null });
+    }
+    const integrationChecks = await this.commitChecks(base, branch.commit.sha, token);
+    if (full) {
+      const current = await this.client.call<{ commit: { sha: string } }>(branchEndpoint, token);
+      if (current.commit.sha !== branch.commit.sha) throw new ConflictException('Nhánh chính vừa thay đổi. Hãy kiểm thử bản mới và xác nhận lại.');
+    }
+    return { branchName, protected: branch.protected, headSha: branch.commit.sha, integrationChecks, total, completed, inspectionComplete: visible.length === total, pullRequests, receipt, taskContracts,
+      ...(full && { taskVersions: taskVersions(tasks) }) };
+  }
+
+  async confirmDelivery(sessionId: string, actorId: string, expectedSha: string, evidence: string) {
+    const detail = await this.delivery(sessionId, actorId, true);
+    if (detail.headSha?.toLowerCase() !== expectedSha.toLowerCase()) throw new ConflictException('Commit bàn giao đã thay đổi. Hãy kiểm thử bản hiện tại.');
+    if (!detail.total || detail.completed !== detail.total || !detail.inspectionComplete || detail.pullRequests.some(pr => pr.state !== 'merged')) {
+      throw new ConflictException('Cần duyệt xong mọi nhiệm vụ và ghép đúng phiên bản của tất cả PR vào nhánh mặc định.');
+    }
+    if (new Set(detail.pullRequests.map(pr => pr.number)).size !== detail.total) throw new ConflictException('Mỗi nhiệm vụ cần một PR riêng.');
+    if (detail.integrationChecks === 'failed') throw new ConflictException('Kiểm tra trên commit bàn giao có lỗi. Hãy sửa và chạy lại trên nhánh mặc định.');
+    if (detail.integrationChecks === 'pending' || detail.integrationChecks === 'unavailable') {
+      throw new ConflictException('Chưa xác nhận được kết quả kiểm tra trên commit bàn giao. Hãy kiểm tra lại GitHub.');
+    }
+    return this.db.transaction(async em => {
+      await em.query('SELECT id FROM internship_sessions WITH(UPDLOCK,HOLDLOCK) WHERE id=@0', [sessionId]);
+      // Recheck local state under the session lock before recording evidence for the inspected commit.
+      if (taskVersions(await this.deliveryTasks(sessionId, em)) !== detail.taskVersions) throw new ConflictException('Nhiệm vụ hoặc phiên bản đã duyệt vừa thay đổi.');
+      const [existing] = await em.query('SELECT commitSha,evidence,confirmedAt FROM session_product_handovers WHERE sessionId=@0 AND commitSha=@1', [sessionId, expectedSha.toLowerCase()]);
+      if (existing) return existing as HandoverReceipt;
+      const [receipt] = await em.query(`INSERT INTO session_product_handovers(sessionId,commitSha,evidence,confirmedById)
+        OUTPUT inserted.commitSha,inserted.evidence,inserted.confirmedAt VALUES(@0,@1,@2,@3)`, [sessionId, expectedSha.toLowerCase(), evidence.trim(), actorId]);
+      return receipt as HandoverReceipt;
+    });
   }
   async provision(sessionId: string, actorId: string) {
     const session = await this.access(sessionId, actorId, true);

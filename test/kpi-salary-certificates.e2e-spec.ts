@@ -799,4 +799,59 @@ describe('Phase 5 KPI + virtual salary + certificates e2e (spec 82-87)', () => {
     expect(again.body.generated).toBe(0);
     expect(again.body.skipped).toBe(2);
   });
+
+  it('calculates an independently versioned target period and keeps the finalized v1 result', async () => {
+    const token = await login(EMAILS.admin);
+    const policy = {
+      technical: { target: 90, weight: 50 }, soft_skills: { target: 80, weight: 30 },
+      english: { target: 80, weight: 20 }, bonusRate: 10, penaltyRate: 5,
+    };
+    const auth = `Bearer ${token}`;
+    const created = await request(apiBase()).post('/api/v1/kpi-periods').set('Authorization', auth).send({
+      code: `E2E-E5B-TARGET-${RUN}`, name: 'Target period',
+      startDate: new Date(Date.now()-2*86_400_000).toISOString(),
+      endDate: new Date(Date.now()+2*86_400_000).toISOString(),
+      targetPolicy: policy,
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.ruleVersion).toBe('kpi-v2');
+    const id = created.body.id as string;
+    expect((await request(apiBase()).post(`/api/v1/kpi-periods/${id}/status`).set('Authorization', auth).send({ status: 'open' })).status).toBe(201);
+    expect((await request(apiBase()).post(`/api/v1/kpi-periods/${id}/calculate`).set('Authorization', auth)).status).toBe(201);
+    const [target] = await query('SELECT id, finalScore, ruleVersion FROM kpi_results WHERE periodId=@0 AND userId=@1', [id, k3Id]);
+    expect(target.ruleVersion).toBe('kpi-v2');
+    expect(Number(target.finalScore)).toBe(55.6);
+    const detail = await request(apiBase()).get(`/api/v1/kpi-results/${target.id}`).set('Authorization', auth);
+    expect(detail.status).toBe(200);
+    expect(detail.body.metrics).toEqual(expect.arrayContaining([
+      expect.objectContaining({ metricCode: 'technical', effectiveWeight: 100 }),
+      expect.objectContaining({ metricCode: 'english', sourceValue: null, effectiveWeight: null }),
+    ]));
+    const evidence = JSON.parse(detail.body.metrics.find((metric: { metricCode: string }) => metric.metricCode === 'technical').sourceJson);
+    expect(evidence).toMatchObject({ actual: 1, assigned: 2, target: 90, unit: 'việc', bonusRate: 10, penaltyRate: 5 });
+    expect((await request(apiBase()).post(`/api/v1/kpi-periods/${id}/finalize`).set('Authorization', auth)).status).toBe(201);
+    expect((await request(apiBase()).post(`/api/v1/virtual-salary/generate/${id}`).set('Authorization', auth)).status).toBe(201);
+    const [earning] = await query('SELECT amount,metadataJson FROM virtual_salary_ledger WHERE kpiPeriodId=@0 AND userId=@1', [id,k3Id]);
+    expect(Number(earning.amount)).toBe(5_337_778);
+    expect(JSON.parse(String(earning.metadataJson))).toMatchObject({ baseAmount: 10_000_000, contributionFactor: 0.556, performanceBonus: 0, penalty: 222_222 });
+    const [old] = await query('SELECT finalScore FROM kpi_results WHERE periodId=@0 AND userId=@1', [periodId,k3Id]);
+    expect(Number(old.finalScore)).toBe(64.3);
+  });
+
+  it('stores one guide completion per account and returns it on a new login', async () => {
+    const endpoint = '/api/v1/auth/workspace-guide';
+    const previous = await request(apiBase()).get(endpoint).set('Authorization', `Bearer ${k2}`);
+    expect(previous.status).toBe(200);
+    expect(previous.body.completedAt).toBeNull();
+    const finished = await request(apiBase()).post(endpoint).set('Authorization', `Bearer ${k2}`);
+    expect(finished.status).toBe(200);
+    const nextSession = await login(EMAILS.k2);
+    const reloaded = await request(apiBase()).get(endpoint).set('Authorization', `Bearer ${nextSession}`);
+    const repeat = await request(apiBase()).post(endpoint).set('Authorization', `Bearer ${nextSession}`);
+    expect(reloaded.body.completedAt).toEqual(expect.any(String));
+    expect(reloaded.body.completedAt).toBe(finished.body.completedAt);
+    expect(repeat.body.completedAt).toBe(finished.body.completedAt);
+    const otherUser = await request(apiBase()).get(endpoint).set('Authorization', `Bearer ${k1}`);
+    expect(otherUser.body.completedAt).toBeNull();
+  });
 });

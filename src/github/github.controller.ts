@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  Body,
   Controller,
   Delete,
   Get,
@@ -23,6 +24,15 @@ import { GithubRepositoriesService } from "./github-repositories.service";
 import { GithubWebhookService } from './github-webhook.service';
 import { PaginationQueryDto } from '../common/pagination/pagination-query.dto';
 import { GithubRepositoryAccountService } from './github-repository-account.service';
+import { Transform } from 'class-transformer';
+import { IsString, Length, Matches } from 'class-validator';
+import { parseSealedSuitesText } from '../admin/admin-contracts';
+
+class ConfirmDeliveryDto {
+  @IsString() @Matches(/^[a-f0-9]{40}$/i) commitSha!: string;
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
+  @IsString() @Length(20, 3000) evidence!: string;
+}
 
 const COOKIE = "vintern_github_state";
 @ApiTags("github")
@@ -120,6 +130,26 @@ export class GithubController {
     @CurrentUser("userId") userId: string,
   ) {
     return this.repos.provision(id, userId);
+  }
+  @Get("sessions/:id/github/delivery")
+  @RequirePermissions("tasks.view")
+  @Header("Cache-Control", "no-store")
+  async delivery(@Param("id", ParseUUIDPipe) id: string, @CurrentUser("userId") userId: string) {
+    const { taskContracts, ...delivery } = await this.repos.delivery(id, userId);
+    delete delivery.taskVersions;
+    const parsed = parseSealedSuitesText(this.config.get<string>('GRADING_SUITES_JSON', '{}'));
+    const installed = new Set(parsed.contracts.filter(contract => contract.status === 'active').map(contract => contract.key));
+    const runnerConfigured = ['GRADING_RUNNER_URL', 'GRADING_RUNNER_TOKEN', 'GRADING_RUNNER_SIGNING_KEY'].every(key => !!this.config.get<string>(key));
+    const missing = taskContracts.filter(task => !task.templateCode || !installed.has(`${task.templateCode}:${task.id.toLowerCase()}`))
+      .map(({ code, title }) => ({ code, title }));
+    return { ...delivery, grading: { runnerConfigured, missing } };
+  }
+
+  @Post("sessions/:id/github/delivery")
+  @RequirePermissions("sessions.manage", "tasks.view")
+  @Throttle({ default: { limit: 3, ttl: 60000 } })
+  confirmDelivery(@Param("id", ParseUUIDPipe) id: string, @CurrentUser("userId") userId: string, @Body() body: ConfirmDeliveryDto) {
+    return this.repos.confirmDelivery(id, userId, body.commitSha, body.evidence);
   }
   @Post("sessions/:id/github/invite")
   @RequirePermissions("sessions.manage")

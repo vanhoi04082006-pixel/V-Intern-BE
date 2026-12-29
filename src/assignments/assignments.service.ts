@@ -1,6 +1,6 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { ActivityEvent } from '../audit/entities/activity-event.entity';
 import { AuditLog } from '../audit/entities/audit-log.entity';
 import { isDeadlockViolation, isUniqueViolation } from '../common/utils/db-errors';
@@ -157,7 +157,14 @@ export class AssignmentsService {
       .skip((q.page - 1) * q.pageSize)
       .take(q.pageSize);
     const [items, total] = await qb.getManyAndCount();
-    return { items: items.map((a) => toAssignmentResponse(a)), total };
+    const internIds = [...new Set(items.map(item => item.internId))];
+    const students = internIds.length ? await this.users.find({
+      where: { id: In(internIds) }, select: { id: true, displayName: true },
+    }) : [];
+    const names = new Map(students.map(student => [student.id.toLowerCase(), student.displayName]));
+    return { items: items.map(item => ({
+      ...toAssignmentResponse(item), internDisplayName: names.get(item.internId.toLowerCase()) ?? null,
+    })), total };
   }
 
   async getOneDetailed(id: string, o?: Ownership): Promise<AssignmentResponse> {

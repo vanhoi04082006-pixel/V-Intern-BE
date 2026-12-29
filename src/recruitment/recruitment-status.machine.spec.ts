@@ -27,6 +27,7 @@ describe('recruitment profile state machine (spec 63)', () => {
       ['role_selected', 'interview_in_progress'],
       ['interview_in_progress', 'evaluation_pending'],
       ['interview_in_progress', 'role_selected'], // audited schedule preparation after session expiry/cancellation
+      ['interview_in_progress', 'failed'], // fullscreen departure limit, without a scored result
       ['evaluation_pending', 'passed'],
       ['evaluation_pending', 'failed'],
       ['failed', 'role_selected'],

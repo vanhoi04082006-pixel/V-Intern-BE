@@ -9,6 +9,45 @@ const suite = {
   command: ["node", "/runner/launch.mjs"],
   checks: [{ kind: "http" }, { kind: "browser" }],
 };
+test('published starter checks use only the sealed fixture in a separate container', async () => {
+  const files = Object.fromEntries(['data/sample.json', 'demo.cjs', 'src/model.cjs', 'test/acceptance.test.cjs']
+    .map((name) => [name, 'operator fixture']));
+  const checks = [
+    { name: 'starter demo', kind: 'published-starter', command: 'demo' },
+    { name: 'student module', kind: 'http' },
+    { name: 'starter unfinished', kind: 'published-starter', command: 'unfinished' },
+    { name: 'starter tests', kind: 'published-starter', command: 'tests' },
+    { name: 'submitted commands', kind: 'submitted-mini-command', command: 'completed' },
+  ];
+  const input = { ...suite, templateCode: 'MINI-TASKS-V1', command: ['node', '/runner/launch.mjs', 'mini-module'],
+    checks, publishedStarter: { version: 2, files } };
+  const report = await runGrade({}, input, async (args, options) => {
+    if (args.includes('--entrypoint') && args.includes('--mount')) {
+      assert.equal(args[args.indexOf('--network') + 1], 'none');
+      assert.equal(options.input, undefined);
+      return JSON.stringify({ completed: true });
+    }
+    if (args.includes('--entrypoint')) {
+      assert.equal(args[args.indexOf('--network') + 1], 'none');
+      assert.ok(!args.includes('--mount'));
+      assert.deepEqual(JSON.parse(options.input), files);
+      return JSON.stringify({ demo: true, unfinished: false, tests: true });
+    }
+    if (args.includes('--detach')) assert.equal(options.input, undefined);
+    if (args.includes('--interactive')) {
+      assert.deepEqual(JSON.parse(options.input).checks, [checks[1]]);
+      return JSON.stringify({ results: [{ passed: true }] });
+    }
+    return '';
+  }, async () => Buffer.from('student archive'));
+  assert.equal(report.passed, 4);
+  assert.deepEqual(report.failedChecks, ['starter unfinished']);
+  assert.deepEqual(report.checks.map(check => check.passed), [true, true, false, true, true]);
+  await assert.rejects(runGrade({}, {
+    ...input,
+    publishedStarter: { version: 2, files: { ...files, '../submission.js': 'outside' } },
+  }, undefined, async () => Buffer.from('not reached')), /Invalid published starter contract/);
+});
 test('verified Vite prerequisites finish in a separate sandbox before a fresh app and protected tester start', async () => {
   const calls = [];
   await runGrade({}, { ...suite, command: ['node', '/runner/launch.mjs', 'vite-verified', 'test/model.test.mjs'] }, async (args, options) => {

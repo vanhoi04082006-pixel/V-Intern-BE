@@ -1,0 +1,55 @@
+/** Vị trí 1–8 trong ngân hàng mặc định, giữ nguyên cấu trúc từng vòng phỏng vấn. */
+export const graduateQuestions: Record<string, readonly (readonly [prompt: string, expected: string])[]> = {
+  frontend: [
+    ['Một trang có tiêu đề, ảnh và nút gửi biểu mẫu. HTML, CSS và JavaScript phụ trách việc gì?', 'HTML mô tả cấu trúc; CSS trình bày; JavaScript xử lý tương tác. Chấp nhận ví dụ đơn giản.'],
+    ['Trong React, khi nào bạn truyền props và khi nào dùng state? Cho một ví dụ với ô tìm kiếm.', 'Props là giá trị từ thành phần cha; state lưu giá trị thay đổi. Có thể giữ từ khóa trong state và truyền xuống danh sách.'],
+    ['API trả về danh sách rỗng hoặc báo lỗi. Bạn sẽ hiển thị gì trong từng trường hợp?', 'Phân biệt đang tải, không có nội dung và lỗi; cho thử lại khi phù hợp.'],
+    ['Người dùng bỏ trống email trong biểu mẫu. Bạn kiểm tra và báo lỗi ở đâu?', 'Kiểm tra trước khi gửi để dễ sửa và kiểm tra lại ở máy chủ. Thông báo ngay cạnh trường.'],
+    ['Nút bấm nằm ngoài vùng nhìn trên điện thoại. Bạn kiểm tra những gì trước khi sửa?', 'Tái hiện ở màn hình hẹp, kiểm tra chiều rộng, bố cục, phần tử cha và cuộn ngang.'],
+    ['Bạn cần hiển thị danh sách vài trăm bài tập từ API. Chọn một cách để người dùng tìm và xem nhanh.', 'Phân trang hoặc tải thêm, tìm kiếm hoặc lọc; giải thích cách giảm dữ liệu và dễ theo dõi.'],
+    ['Hai quy tắc CSS đổi màu cùng một nút. Bạn tìm quy tắc đang áp dụng và sửa thế nào?', 'Dùng công cụ Inspect để xem thuộc tính và độ ưu tiên; chỉnh phạm vi hoặc thứ tự quy tắc.'],
+    ['Người dùng bấm Gửi hai lần vì mạng chậm. Bạn cải thiện giao diện và cách báo kết quả thế nào?', 'Hiện đang gửi, ngăn thao tác lặp tạm thời, giữ dữ liệu đã nhập nếu lỗi và hiển thị kết quả rõ ràng.'],
+  ],
+  backend: [
+    ['Trong ứng dụng quản lý bài tập, đăng nhập và kiểm tra quyền nộp bài khác nhau thế nào?', 'Đăng nhập xác định ai đang dùng; phân quyền kiểm tra người đó có được nộp cho công việc đã giao hay không.'],
+    ['Một API tạo việc nhận tiêu đề trống. Máy chủ cần làm gì?', 'Kiểm tra dữ liệu bắt buộc, trả lỗi phù hợp và không tạo bản ghi.'],
+    ['API cần trả danh sách bài tập theo trạng thái và trang. Bạn thiết kế tham số và kết quả ra sao?', 'Tham số trạng thái, trang/kích thước; giới hạn kích thước, thứ tự ổn định và thông tin phân trang.'],
+    ['Bạn cần ghi bài nộp và đổi trạng thái công việc cùng lúc. Điều gì nên xảy ra nếu ghi một phần bị lỗi?', 'Các thay đổi cần thành công cùng nhau; dùng giao dịch hoặc cơ chế tương đương để hoàn tác khi lỗi.'],
+    ['Một dự án có nhiều công việc. Bạn lưu mối liên hệ đó trong cơ sở dữ liệu và lấy danh sách bằng cách nào?', 'Bảng công việc có khóa liên kết dự án; truy vấn theo khóa dự án, có thể phân trang.'],
+    ['Hai yêu cầu giống nhau đến cùng lúc. Bạn chọn cách nào để hệ thống chỉ lưu một bài nộp?', 'Dùng khóa duy nhất hoặc mã yêu cầu ổn định và xử lý trường hợp trùng. Chấp nhận giải thích bằng ví dụ.'],
+    ['Gửi thư mất vài giây trong khi người dùng đang chờ. Bạn xử lý thế nào để người dùng biết hồ sơ đã lưu?', 'Lưu hồ sơ trước, tách gửi thư khỏi phản hồi khi phù hợp, báo trạng thái và có cách thử lại.'],
+    ['Máy chủ ngừng giữa lúc xử lý bài nộp. Bạn sẽ lưu và hiển thị những gì để có thể tiếp tục?', 'Lưu trạng thái và thời điểm, tiếp tục theo dữ liệu đã ghi; tránh ghi trùng và hiển thị chờ hoặc lỗi.'],
+  ],
+  fullstack: [
+    ['Kể luồng từ lúc người dùng bấm Lưu công việc đến khi thấy công việc mới.', 'Giao diện kiểm tra, gửi API, máy chủ kiểm tra và lưu, giao diện nhận kết quả và cập nhật.'],
+    ['Bạn hiển thị một danh sách rỗng khác lỗi máy chủ như thế nào?', 'Giải thích trạng thái rỗng, lỗi và hành động thử lại.'],
+    ['Ứng dụng cần đổi trạng thái công việc. Bạn gửi dữ liệu gì và dùng kết quả trả về ra sao?', 'Gửi ID và trạng thái, kiểm tra quyền và giá trị ở máy chủ, phản ánh kết quả thật lên giao diện.'],
+    ['Người dùng nhập email sai. Kiểm tra phía giao diện và phía máy chủ có vai trò gì?', 'Phản hồi sớm và kiểm tra lại dữ liệu tại máy chủ; vẫn giữ giá trị đã nhập để sửa.'],
+    ['Sinh viên A mở đường dẫn bài nộp của sinh viên B. Máy chủ và giao diện cần làm gì?', 'Kiểm tra quyền sở hữu hoặc quyền vai trò tại máy chủ và hiển thị thông báo phù hợp.'],
+    ['Danh sách công việc lọc đúng ở trang đầu nhưng sai ở trang sau. Bạn lần theo lỗi thế nào?', 'Tái hiện, kiểm tra tham số trang/bộ lọc, yêu cầu và kết quả API, kiểm tra truy vấn.'],
+    ['Người dùng bấm Gửi hai lần. Bạn sẽ xử lý ở trình duyệt và máy chủ ra sao?', 'Khóa thao tác khi gửi, kiểm tra trùng tại máy chủ và trả kết quả nhất quán.'],
+    ['Đã sửa lỗi nộp bài. Bạn sẽ tự kiểm tra những gì trước khi bàn giao?', 'Kiểm thử ca thành công, dữ liệu lỗi, quyền truy cập và gửi lặp; mô tả bằng chứng đã thử.'],
+  ],
+  qa: [
+    ['Với màn hình đăng nhập, bạn sẽ kiểm tra ba trường hợp nào trước?', 'Tài khoản hợp lệ, thông tin sai, bỏ trống; thêm kỳ vọng rõ cho từng trường hợp.'],
+    ['Kiểm thử nhanh một tính năng sau khi sửa lỗi khác gì kiểm thử xem các tính năng liên quan còn chạy?', 'Kiểm tra lại lỗi xác nhận bản sửa; kiểm thử hồi quy kiểm tra chức năng liên quan.'],
+    ['Viết ngắn nội dung cần có trong báo lỗi để đồng đội tái hiện được.', 'Môi trường, bước thao tác, dữ liệu thử, kết quả mong đợi, kết quả thực tế và bằng chứng nếu có.'],
+    ['Trường mã lớp nhận từ 3 đến 8 ký tự. Bạn chọn trường hợp nào để kiểm tra sát giới hạn?', 'Ví dụ 2, 3, 8, 9 ký tự; xác định trường hợp hợp lệ và không hợp lệ.'],
+    ['Sát thời điểm demo chỉ còn ít thời gian. Bạn chọn phần nào để kiểm tra trước và vì sao?', 'Ưu tiên luồng quan trọng, chức năng thay đổi gần nhất hoặc phạm vi có ảnh hưởng lớn.'],
+    ['Bạn thấy lỗi đôi khi xảy ra khi nhiều người cùng lưu. Bạn thu thập bằng chứng bằng cách nào?', 'Ghi điều kiện, thời điểm, dùng dữ liệu thử, tái hiện song song ở môi trường phù hợp và ghi kết quả.'],
+    ['Một lỗi xảy ra trên điện thoại nhưng máy tính chạy tốt. Bạn báo và đối chiếu những thông tin nào?', 'Thiết bị, trình duyệt, kích thước màn hình, thao tác, ảnh và hành vi mong đợi.'],
+    ['Nhóm định tự động hóa kiểm thử đầu tiên. Bạn chọn một tình huống và giải thích lý do.', 'Chọn luồng quan trọng, lặp lại, kết quả rõ và ổn định; giải thích lợi ích và cách xác nhận.'],
+  ],
+  business_analyst: [
+    ['Người dùng muốn “tìm công việc nhanh hơn”. Bạn hỏi gì để làm rõ yêu cầu?', 'Hỏi ai tìm, tiêu chí lọc, ví dụ và kết quả mong muốn trong tình huống cụ thể.'],
+    ['Mô tả một tiêu chí hoàn thành cho chức năng tạo công việc.', 'Nêu điều kiện, thao tác và kết quả quan sát được, có thể viết theo Bối cảnh–Khi–Thì.'],
+    ['Yêu cầu và giải pháp khác nhau thế nào? Cho ví dụ về thông báo hạn nộp.', 'Nhu cầu/công việc cần đạt khác cách thực hiện; có thể chọn email, thông báo trong ứng dụng hoặc phương án khác.'],
+    ['Hai người dùng mô tả luồng nộp bài khác nhau. Bạn xác nhận quy trình hiện tại bằng cách nào?', 'Hỏi tình huống, xem bằng chứng hoặc quan sát, mô tả luồng và xác nhận với hai bên.'],
+    ['Trước khi cho sinh viên đổi nhóm, bạn cần làm rõ điều kiện và trường hợp ngoại lệ nào?', 'Quyền duyệt, thời hạn, bài đang làm, nhóm đích và kết quả khi từ chối.'],
+    ['Nhóm chỉ kịp làm hai trong ba tính năng. Bạn sẽ giúp chọn như thế nào?', 'So sánh mục tiêu, mức cần thiết, ảnh hưởng, công sức và thống nhất quyết định.'],
+    ['Giảng viên muốn xem tiến độ nhưng mỗi người hiểu “hoàn thành” khác nhau. Bạn làm rõ số liệu ra sao?', 'Thống nhất định nghĩa, phạm vi, thời điểm và ví dụ dữ liệu trước khi trình bày.'],
+    ['Một yêu cầu thay đổi sau khi nhóm đã làm xong một nửa. Bạn ghi nhận và trao đổi những gì?', 'Ghi lý do, ảnh hưởng tới phạm vi, thời gian, kiểm thử và xác nhận ưu tiên/thỏa thuận mới.'],
+  ],
+};
+
+export const graduateQuestionTag = 'moi_tot_nghiep';

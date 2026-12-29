@@ -4,12 +4,14 @@ import { DataSource } from 'typeorm';
 import { AuditLog } from '../audit/entities/audit-log.entity';
 import { PermissionsService } from '../rbac/permissions.service';
 import { AiRuntimePolicy, validateAiRuntimePolicy } from './ai-runtime-policy';
+import { getAiSourceSettings, saveAiSourceSettings } from './ai-source-settings';
 @Injectable()
 export class AiRuntimeService {
   constructor(private readonly db: DataSource, private readonly config: ConfigService, private readonly permissions: PermissionsService) {}
   async effective() {
-    const [row]: Array<{ value: string }> = await this.db.query("SELECT value FROM system_settings WHERE settingKey='ai.runtime'");
     const defaults: AiRuntimePolicy = { model: this.config.get<string>('AI_MODEL', ''), timeoutMs: Number(this.config.get('AI_TIMEOUT_MS', 60000)), maxRetries: Number(this.config.get('AI_MAX_RETRIES', 2)), version: 0 };
+    if (this.config.get('AI_SOURCE_EXPLICIT_GEMINI')) return { policy: defaults, source: 'administrator_choice' as const };
+    const [row]: Array<{ value: string }> = await this.db.query("SELECT value FROM system_settings WHERE settingKey='ai.runtime'");
     if (!row) return { policy: defaults, source: 'environment' as const };
     try { return { policy: validateAiRuntimePolicy(JSON.parse(row.value)), source: 'database' as const }; }
     catch { return { policy: defaults, source: 'invalid_database_fallback' as const }; }
@@ -22,7 +24,8 @@ export class AiRuntimeService {
   }
   async update(actor: string, raw: unknown) {
     await this.authorize(actor);
-    if (['shopaikey','ollama','mock'].includes(this.config.get<string>('AI_PROVIDER', '').trim().toLowerCase())) {
+    if (this.config.get('AI_SOURCE_EXPLICIT_GEMINI') ||
+      ['shopaikey','ollama','mock','openai','compatible'].includes(this.config.get<string>('AI_PROVIDER', '').trim().toLowerCase())) {
       throw new ConflictException({ code: 'AI_CONFIG_MANAGED_BY_DEPLOYMENT', message: 'Provider này dùng cấu hình model của môi trường triển khai.' });
     }
     const input = validateAiRuntimePolicy(raw);
@@ -37,5 +40,13 @@ export class AiRuntimeService {
       await em.insert(AuditLog, { actorId: actor, action: 'ai.configuration.updated', targetType: 'system_setting', targetId: 'ai.runtime', detail: JSON.stringify(policy), ip: null, userAgent: null });
     });
     return this.get(actor);
+  }
+  async getSource(actor: string) {
+    await this.authorize(actor);
+    return getAiSourceSettings(this.db, this.config);
+  }
+  async saveSource(actor: string, input: unknown) {
+    await this.authorize(actor);
+    return saveAiSourceSettings(this.db, this.config, actor, input);
   }
 }

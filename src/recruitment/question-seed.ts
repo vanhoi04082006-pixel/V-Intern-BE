@@ -2,6 +2,8 @@ import { DataSource, In } from 'typeorm';
 import { InterviewQuestion } from './entities/interview-question.entity';
 import { RECRUITMENT_ROLE_CODES } from './recruitment-roles';
 import { ADDITIONAL_TECHNICAL } from './question-enrichment';
+import { graduateQuestions, graduateQuestionTag } from './graduate-questions';
+import { graduateCommunication, graduateSupplement } from './graduate-supplement';
 
 /**
  * Phase 4 question-bank seed (spec 50/51) — PRODUCT CONFIGURATION, not
@@ -483,6 +485,47 @@ for (const [role, questions] of Object.entries(BANK)) {
 
 export const QUESTION_BANK_TOTAL = Object.values(BANK).reduce((n, rows) => n + rows.length, 0);
 
+function seedRubric(role: string, q: SeedQuestion) {
+  return JSON.stringify({ ...q.rubric,
+    language: q.rubric.phase === 'english' || q.sortOrder < 14 ? 'en' : 'vi',
+    expectedConcepts: q.rubric.keywords,
+    exampleAnswer: q.rubric.expected,
+    scoringRubric: q.rubric.scoringGuide,
+    followUpHints: q.rubric.keywords.length ? q.rubric.keywords.map(k => `Ask for a concrete example or clarification of the candidate's claim about ${k}, without supplying the answer.`) : ['Ask for one specific example supporting the candidate’s own answer.'],
+    tags: [role, q.category, q.difficulty, q.rubric.phase ?? 'technical', ...q.rubric.keywords],
+  });
+}
+
+export function graduateRevision(role: string, order: number) {
+  const previous = BANK[role]?.find(row => row.sortOrder === order);
+  const replacement = graduateQuestions[role]?.[order - 1];
+  if (!previous || !replacement) return null;
+  const [prompt, expected] = replacement;
+  const rubric = 'Chấm theo câu hỏi và lý do ứng viên nêu. Chấp nhận ví dụ từ bài tập, dự án cá nhân hoặc thực tập. Không yêu cầu kinh nghiệm đi làm hay từ khóa chính xác.';
+  return { previous: previous.prompt, previousRubric: seedRubric(role, previous), prompt, rubricJson: JSON.stringify({
+    language: 'vi', expected, keywords: [], expectedConcepts: [],
+    scoringGuide: rubric, scoringRubric: rubric, exampleAnswer: expected,
+    followUpHints: ['Hỏi ứng viên giải thích một bước hoặc đưa ví dụ, không gợi sẵn đáp án.'],
+    tags: [role, graduateQuestionTag],
+  }) };
+}
+
+export function graduateSupplementRevision(role: string, order: number) {
+  const previous = BANK[role]?.find(row => row.sortOrder === order);
+  const replacement = order >= 100 ? graduateSupplement[role]?.[order - 100] : graduateCommunication[order - 9];
+  if (!previous || !replacement) return null;
+  const [prompt, answer] = replacement;
+  const scoring = 'Chấp nhận cách giải thích đúng và ví dụ từ bài tập, dự án cá nhân hoặc thực tập. Đánh giá lý do và kết quả quan sát được, không đòi hỏi thuật ngữ hoặc kinh nghiệm đi làm.';
+  return {
+    previous: previous.prompt, previousRubric: seedRubric(role, previous), prompt,
+    rubricJson: JSON.stringify({
+      language: 'vi', expected: answer, exampleAnswer: answer, scoringGuide: scoring, scoringRubric: scoring,
+      keywords: [], expectedConcepts: [], tags: [role, graduateQuestionTag],
+      followUpHints: ['Mời giải thích ngắn hoặc cho ví dụ từ phần ứng viên đã trả lời.'],
+    }),
+  };
+}
+
 export interface EnsureQuestionsResult {
   inserted: number;
   totalPerRole: Record<string, number>;
@@ -508,20 +551,14 @@ export async function ensureRecruitmentQuestions(ds: DataSource): Promise<Ensure
       roleTotal += 1;
       const key = `${roleCode}:${q.sortOrder}`;
       if (existingKeys.has(key)) continue;
+      const revised = graduateRevision(roleCode, q.sortOrder) ?? graduateSupplementRevision(roleCode, q.sortOrder);
       await repo.insert(
         repo.create({
           roleCode,
           category: q.category,
           difficulty: q.difficulty,
-          prompt: q.prompt,
-          rubricJson: JSON.stringify({ ...q.rubric,
-            language: q.rubric.phase === 'english' || (q.sortOrder < 14 && q.category === 'technical') || (q.sortOrder >= 9 && q.sortOrder <= 13) ? 'en' : 'vi',
-            expectedConcepts: q.rubric.keywords,
-            exampleAnswer: q.rubric.expected,
-            scoringRubric: q.rubric.scoringGuide,
-            followUpHints: q.rubric.keywords.length ? q.rubric.keywords.map(k => `Ask for a concrete example or clarification of the candidate's claim about ${k}, without supplying the answer.`) : ['Ask for one specific example supporting the candidate’s own answer.'],
-            tags: [roleCode, q.category, q.difficulty, q.rubric.phase ?? 'technical', ...q.rubric.keywords],
-          }),
+          prompt: revised?.prompt ?? q.prompt,
+          rubricJson: revised?.rubricJson ?? seedRubric(roleCode, q),
           isActive: true,
           sortOrder: q.sortOrder,
         }),

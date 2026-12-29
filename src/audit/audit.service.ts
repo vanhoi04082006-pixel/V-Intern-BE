@@ -1,7 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { AuditLog } from './entities/audit-log.entity';
+import { User } from '../users/entities/user.entity';
 
 export interface RecordAuditInput {
   actorId?: string | null;
@@ -46,18 +47,29 @@ export class AuditService {
     pageSize: number;
     actorId?: string;
     action?: string;
+    search?: string;
     from?: Date;
     to?: Date;
-  }): Promise<{ items: AuditLog[]; total: number }> {
+  }): Promise<{ items: (AuditLog & { actorName: string | null })[]; total: number }> {
     const qb = this.repo.createQueryBuilder('a');
     if (filters.actorId) qb.andWhere('a.actorId = :actorId', { actorId: filters.actorId });
     if (filters.action) qb.andWhere('a.action = :action', { action: filters.action });
+    if (filters.search?.trim()) qb.andWhere(`(CHARINDEX(:search,a.action COLLATE Vietnamese_100_CI_AI)>0
+      OR CHARINDEX(:search,CONVERT(nvarchar(128),a.targetId))>0
+      OR CHARINDEX(:search,CONVERT(nvarchar(36),a.actorId))>0
+      OR EXISTS(SELECT 1 FROM users auditActor WHERE auditActor.id=a.actorId
+        AND CHARINDEX(:search,auditActor.displayName COLLATE Vietnamese_100_CI_AI)>0))`, { search: filters.search.trim() });
     if (filters.from) qb.andWhere('a.createdAt >= :from', { from: filters.from });
     if (filters.to) qb.andWhere('a.createdAt <= :to', { to: filters.to });
-    qb.orderBy('a.createdAt', 'DESC')
+    qb.orderBy('a.createdAt', 'DESC').addOrderBy('a.id', 'DESC')
       .skip((filters.page - 1) * filters.pageSize)
       .take(filters.pageSize);
     const [items, total] = await qb.getManyAndCount();
-    return { items, total };
+    const actorIds = [...new Set(items.flatMap(row => row.actorId ? [row.actorId] : []))];
+    const actors = actorIds.length ? await this.repo.manager.getRepository(User).find({
+      where: { id: In(actorIds) }, select: { id: true, displayName: true },
+    }) : [];
+    const names = new Map(actors.map(actor => [actor.id.toLowerCase(), actor.displayName]));
+    return { items: items.map(item => ({ ...item, actorName: names.get(item.actorId?.toLowerCase() ?? '') ?? null })), total };
   }
 }

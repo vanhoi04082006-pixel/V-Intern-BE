@@ -60,6 +60,7 @@ export class TemplateAcceptanceDto {
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(512, { each: true }) qualityGates?: string[];
 }
 export class TemplateDefinitionDto {
+  @IsOptional() @IsIn(['frontend', 'backend', 'fullstack']) deliveryMode?: 'frontend' | 'backend' | 'fullstack';
   @ApiPropertyOptional({ type: 'object', additionalProperties: true, description: 'Public small-project package v1: prerequisites/setup/run/starterFiles/sampleData. Strict domain schema; see SPEC-small-project-library.md.' })
   @IsOptional() @IsObject() learningPackage?: SmallProjectPackage;
   @IsOptional() @IsString() @Length(2, 128) slug?: string;

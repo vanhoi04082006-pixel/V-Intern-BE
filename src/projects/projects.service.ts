@@ -104,7 +104,7 @@ export class ProjectsService {
     }
     if (q.q && q.q.length > 0) {
       const term = `%${q.q}%`;
-      qb.andWhere('(p.code LIKE :term OR p.name LIKE :term)', { term });
+      qb.andWhere('(p.code LIKE :term OR p.name COLLATE Vietnamese_100_CI_AI LIKE :term)', { term });
     }
     if (q.status) qb.andWhere('p.status = :status', { status: q.status });
     if (q.difficulty) qb.andWhere('p.difficulty = :difficulty', { difficulty: q.difficulty });
@@ -448,7 +448,7 @@ export class ProjectsService {
   }
 
   /** Role slots with live filled counts (active assignments carrying the role) plus holders. */
-  async getSlots(projectId: string, o?: Ownership): Promise<Array<{ roleCode: string; requiredCount: number; filledCount: number; members: Array<{ userId: string; displayName: string | null }> }>> {
+  async getSlots(projectId: string, o?: Ownership) {
     await this.getOne(projectId, o);
     const slots = await this.slots.find({ where: { projectId }, order: { roleCode: 'ASC' } });
     const filled = await this.slots.query(
@@ -460,6 +460,16 @@ export class ProjectsService {
       [projectId],
     ) as Array<{ roleCode: string; filled: number }>;
     const filledByRole = new Map(filled.map((r) => [r.roleCode, Number(r.filled)]));
+    const history = await this.slots.query(
+      `SELECT pm.roleInProject roleCode,
+        COUNT(DISTINCT CASE WHEN a.status='completed' THEN a.internId END) completed,
+        COUNT(DISTINCT CASE WHEN a.status='cancelled' THEN a.internId END) cancelled
+       FROM project_members pm JOIN assignments a ON a.projectId=pm.projectId AND a.internId=pm.userId
+       WHERE pm.projectId=@0 AND a.status IN ('completed','cancelled')
+       GROUP BY pm.roleInProject`,
+      [projectId],
+    ) as { roleCode: string; completed: number; cancelled: number }[];
+    const historyByRole = new Map(history.map(row => [row.roleCode, row]));
     const holders = await this.slots.query(
       `SELECT pm.roleInProject AS roleCode, pm.userId AS userId, u.displayName AS displayName
        FROM project_members pm
@@ -479,6 +489,8 @@ export class ProjectsService {
       roleCode: s.roleCode,
       requiredCount: s.requiredCount,
       filledCount: filledByRole.get(s.roleCode) ?? 0,
+      completedCount: Number(historyByRole.get(s.roleCode)?.completed ?? 0),
+      cancelledCount: Number(historyByRole.get(s.roleCode)?.cancelled ?? 0),
       members: membersByRole.get(s.roleCode) ?? [],
     }));
   }

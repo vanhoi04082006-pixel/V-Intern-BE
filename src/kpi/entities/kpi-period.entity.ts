@@ -33,6 +33,9 @@ export class KpiPeriod {
   @Column({ type: 'nvarchar', length: 32, name: 'ruleVersion', default: KPI_RULE_VERSION_V1 })
   ruleVersion!: string;
 
+  @Column({ type: 'nvarchar', name: 'targetPolicyJson', nullable: true })
+  targetPolicyJson!: string | null;
+
   @Column('uuid', { name: 'createdById', nullable: true })
   createdById!: string | null;
 

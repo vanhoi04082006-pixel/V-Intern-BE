@@ -25,6 +25,8 @@ import { AiGovernanceController } from './governance/ai-governance.controller';
 import {AiAccountingService} from './operations/ai-accounting.service';
 import {AiAccountingController} from './operations/ai-accounting.controller';
 import { OllamaProvider } from './providers/ollama.provider';
+import { CompatibleChatProvider } from './providers/compatible-chat.provider';
+import { applyAiSourceSettings } from './ai-source-settings';
 import { SqlLocalAdmission } from './execution/sql-local-admission';
 import { MockAiProvider } from './providers/mock.provider';
 import { readLocalPolicy } from './operations/local-ai-policy';
@@ -43,6 +45,18 @@ import { readLocalPolicy } from './operations/local-ai-policy';
  * (spec 24/25/60); nothing here ever falls back to it at runtime.
  */
 export async function resolveProvider(cs: ConfigService, db: DataSource): Promise<AiProvider | ShopAiKeyRouter | null> {
+  const selected = await applyAiSourceSettings(db, cs);
+  if (selected?.source.provider === 'openai' || selected?.source.provider === 'compatible') {
+    cs.set('AI_API_KEY', selected.apiKey);
+    cs.set('AI_MODEL', selected.source.model);
+    return new CompatibleChatProvider(selected.source.provider, selected.source.model!, selected.apiKey,
+      selected.connection?.endpoint ?? 'https://api.openai.com/v1/chat/completions', selected.connection?.transport);
+  }
+  if (selected?.source.provider === 'gemini') {
+    cs.set('AI_SOURCE_EXPLICIT_GEMINI', true);
+    cs.set('AI_API_KEY', selected.apiKey);
+    cs.set('AI_MODEL', selected.source.model);
+  }
   const code = (cs.get<string>('AI_PROVIDER') ?? '').trim().toLowerCase();
   if (cs.get<string>('AI_LOCAL_ONLY') === 'true' && code && !['ollama','mock'].includes(code)) throw Error('AI_LOCAL_ONLY forbids cloud providers.');
   if (!code) return null;

@@ -308,7 +308,7 @@ export class ApplicationWorkflow
             this.db.manager,
             app.id,
             "coordinated",
-            `Agent đề xuất ${new Date(agentPick.startsAt).toISOString()}; hệ thống giữ khung sớm nhất ${new Date(bookedSlot.startsAt).toISOString()}.`,
+            "Hồ sơ được xếp vào khung phỏng vấn sớm nhất còn chỗ.",
           );
         return 1;
       } catch (error) {

@@ -4,7 +4,7 @@ import { PermissionsService } from '../rbac/permissions.service';
 import { assertReviewerScope } from '../submissions/submission-access';
 
 export class CodeReviewAuthorityError extends ForbiddenException {
-  constructor() { super({ code: 'AI_REVIEWER_UNAVAILABLE', message: 'Chưa có giảng viên phụ trách đủ quyền để chạy Agent chấm bài.' }); }
+  constructor() { super({ code: 'AI_REVIEWER_UNAVAILABLE', message: 'Chưa thể chấm bài vì phiên thực tập chưa có giảng viên phụ trách đủ quyền.' }); }
 }
 
 /** An own-submission request dispatches existing reviewer authority; it grants no staff permission to its caller. */

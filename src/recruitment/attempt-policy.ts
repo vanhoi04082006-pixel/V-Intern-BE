@@ -3,17 +3,17 @@
  *
  * DOCUMENTED DEFAULTS (no other approved business rule exists):
  * - RECRUITMENT_MAX_ATTEMPTS            = 3   (total interview attempts)
- * - RECRUITMENT_RETAKE_COOLDOWN_HOURS   = 24  (after a FAILED evaluation)
+ * - RECRUITMENT_RETAKE_COOLDOWN_HOURS   = 24  (after a failed attempt)
  *
  * An attempt is consumed when an interview session STARTS (the candidate
  * saw the questions) — attemptCount increments in the same transaction.
- * Cooldown anchors on the LATEST failed result's evaluatedAt.
+ * Cooldown anchors on the latest scored failure or fullscreen policy termination.
  * The API reports attemptNumber/attemptsRemaining/nextEligibleAt (spec 19).
  */
 export interface AttemptGateInput {
   profileStatus: string;
   attemptCount: number;
-  /** evaluatedAt of the latest FAILED result, if any. */
+  /** Timestamp of the latest failed attempt, if any. */
   lastFailedAt: Date | null;
 }
 

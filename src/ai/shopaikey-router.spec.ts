@@ -24,9 +24,10 @@ function gateway(options: Record<string, string> = {}) {
 describe('ShopAIKey per-agent routing', () => {
   afterEach(() => jest.restoreAllMocks());
 
-  it('covers all registered business agents, the knowledge agent and direct PDF', () => {
+  it('covers all registered business agents and dedicated knowledge, report and document routes', () => {
     const routes = shopAiKeyRoutes();
-    expect(Object.keys(routes).sort()).toEqual([...BUSINESS_AGENTS.map(a => a.id), 'knowledge-assistant', 'cv-quality-screening'].sort());
+    expect(Object.keys(routes).sort()).toEqual([...BUSINESS_AGENTS.map(a => a.id), 'knowledge-assistant', 'cv-quality-screening', 'report-suggestions'].sort());
+    expect(routes['report-suggestions']).toEqual({ primary: 'interactive', fallback: null });
     expect(() => shopAiKeyRoutes('{"cv-quality-screening":{"primary":"document","fallback":"interactive"}}')).toThrow('Invalid SHOPAIKEY_ROUTE_OVERRIDES');
     expect(() => shopAiKeyRoutes('{"interview-evaluator":{"primary":"fast","fallback":null}}')).toThrow('Invalid SHOPAIKEY_ROUTE_OVERRIDES');
     expect(gateway({ SHOPAIKEY_ROUTE_OVERRIDES: '{"cv-analyst":{"primary":"interactive","fallback":null}}' }).router.policy('cv-analyst', actor))

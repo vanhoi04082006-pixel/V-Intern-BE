@@ -1,9 +1,19 @@
 import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import { Type } from 'class-transformer';
 import { AcademicSummaryQueryDto, AcademicOverviewQueryDto, SummaryIdsQueryDto } from './academic-query.dto';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/permissions.decorator';
 import { DashboardService } from './dashboard.service';
+
+class TrainingDashboardQuery {
+  @IsOptional() @IsUUID() cohortId?: string;
+  @IsOptional() @IsString() @MaxLength(24) group?: string;
+  @IsOptional() @IsString() @MaxLength(24) filter?: string;
+  @IsOptional() @IsString() @MaxLength(120) q?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100000) page?: number;
+}
 
 @Controller('dashboard')
 @ApiTags('dashboard')
@@ -38,6 +48,12 @@ export class DashboardController {
   @Get('admin')
   @RequirePermissions('users.read', 'roles.read', 'audit.read')
   admin() { return this.service.admin(); }
+
+  @Get('admin/training')
+  @RequirePermissions('users.read', 'roles.read', 'audit.read')
+  training(@CurrentUser('userId') actorId: string, @Query() query: TrainingDashboardQuery) {
+    return this.service.training(actorId, query.cohortId, query.group, query.filter, query.q, query.page);
+  }
 
   @Get('instructor')
   @RequirePermissions('sessions.view', 'tasks.view', 'evaluations.view')

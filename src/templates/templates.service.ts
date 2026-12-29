@@ -95,7 +95,7 @@ export class TemplatesService {
     const params: unknown[] = [status];
     if (q.search?.trim()) {
       params.push(`%${q.search.trim()}%`);
-      clauses.push(`(code LIKE @${params.length - 1} OR name LIKE @${params.length - 1})`);
+      clauses.push(`(code LIKE @${params.length - 1} OR name COLLATE Vietnamese_100_CI_AI LIKE @${params.length - 1})`);
     }
     if (q.category?.trim()) {
       params.push(q.category.trim());
@@ -306,6 +306,8 @@ export class TemplatesService {
   }
   async ownLearningPackage(projectId: string, actor: string) {
     if (!await this.permissions.hasRole(actor, 'intern')) throw new ForbiddenException('Chỉ sinh viên được đọc gói bài chính chủ.');
+    const [pending] = await this.db.query("SELECT 1 pending FROM recruitment_profiles WHERE userId=@0 AND status='passed' AND orientationPending=1", [actor]);
+    if (pending) throw new ForbiddenException({ code: 'ORIENTATION_REQUIRED', message: 'Hãy hoàn thành trắc nghiệm nội quy trước khi mở tài liệu dự án.' });
     const [run]: Array<{ snapshotJson: string; templateVersion: number; code: string }> = await this.db.query("SELECT r.snapshotJson,r.templateVersion,t.code FROM assignments a JOIN template_runs r ON r.projectId=a.projectId AND r.sessionId=a.sessionId JOIN project_templates t ON t.id=r.templateId WHERE a.internId=@0 AND a.projectId=@1 AND a.status IN ('active','completed')", [actor, projectId]);
     if (!run) throw new NotFoundException('Không tìm thấy gói bài của bạn.');
     const definition = publicTemplateDefinition(JSON.parse(run.snapshotJson) as CreateTemplateDto);

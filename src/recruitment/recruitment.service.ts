@@ -31,6 +31,7 @@ export interface RecruitmentMeResponse {
   attemptsRemaining: number;
   nextEligibleAt: Date | null;
   currentInterviewSessionId: string | null;
+  interviewEndReason?: 'FULLSCREEN_DEPARTURE_LIMIT';
   recruitedAt: Date | null;
   result: RecruitmentResultResponse | null;
 }
@@ -119,13 +120,16 @@ export class RecruitmentService {
     );
   }
 
-  async latestFailedResultAt(profileId: string): Promise<Date | null> {
-    const failed = await this.results.find({
-      where: { profileId, decision: 'failed' },
-      order: { evaluatedAt: 'DESC' },
-      take: 1,
-    });
-    return failed[0]?.evaluatedAt ?? null;
+  async latestFailedAttemptAt(profileId: string, em = this.dataSource.manager): Promise<Date | null> {
+    const [latest]: Array<{ failedAt: Date | null }> = await em.query(`
+      SELECT MAX(failedAt) AS failedAt FROM (
+        SELECT evaluatedAt AS failedAt FROM recruitment_results WHERE profileId=@0 AND decision='failed'
+        UNION ALL
+        SELECT a.createdAt FROM interview_sessions s
+        JOIN audit_logs a ON a.targetType='interview_session' AND a.targetId=CONVERT(nvarchar(36),s.id)
+        WHERE s.profileId=@0 AND s.status='cancelled' AND a.action='interview.fullscreen.limit_exceeded'
+      ) attempts`, [profileId]);
+    return latest?.failedAt ?? null;
   }
 
   /** GET /recruitment/me — current principal only (spec 41). */
@@ -146,18 +150,24 @@ export class RecruitmentService {
         interviewSchedule,
       };
     }
+    const policyEnded = profile.currentInterviewSessionId && ['interview_in_progress', 'failed'].includes(profile.status)
+      && (await this.dataSource.query(`SELECT TOP(1) 1 AS ended FROM interview_sessions s
+        JOIN audit_logs a ON a.targetType='interview_session' AND a.targetId=CONVERT(nvarchar(36),s.id)
+        WHERE s.id=@0 AND s.profileId=@1 AND s.userId=@2 AND s.status='cancelled'
+          AND a.action='interview.fullscreen.limit_exceeded'`, [profile.currentInterviewSessionId, profile.id, userId])).length > 0;
+    const status = policyEnded ? 'failed' : profile.status;
     const gate = computeAttemptGate(
       {
-        profileStatus: profile.status,
+        profileStatus: status,
         attemptCount: profile.attemptCount,
-        lastFailedAt: await this.latestFailedResultAt(profile.id),
+        lastFailedAt: await this.latestFailedAttemptAt(profile.id),
       },
       this.attemptConfig(),
       new Date(),
     );
     const latest = await this.latestResult(profile.id);
     return {
-      status: profile.status,
+      status,
       selectedRole: profile.selectedRole,
       selectedRoleLabel: profile.selectedRole
         ? await this.careerRoles.label(profile.selectedRole)
@@ -165,7 +175,8 @@ export class RecruitmentService {
       attemptNumber: profile.attemptCount,
       attemptsRemaining: gate.attemptsRemaining,
       nextEligibleAt: gate.nextEligibleAt,
-      currentInterviewSessionId: profile.currentInterviewSessionId,
+      currentInterviewSessionId: policyEnded ? null : profile.currentInterviewSessionId,
+      ...(policyEnded ? { interviewEndReason: 'FULLSCREEN_DEPARTURE_LIMIT' as const } : {}),
       recruitedAt: profile.recruitedAt,
       result: latest ? toResultResponse(latest) : null,
       interviewSchedule,
@@ -218,7 +229,7 @@ export class RecruitmentService {
         {
           profileStatus: profile.status,
           attemptCount: profile.attemptCount,
-          lastFailedAt: await this.latestFailedResultAt(profile.id),
+          lastFailedAt: await this.latestFailedAttemptAt(profile.id, em),
         },
         this.attemptConfig(),
         new Date(),

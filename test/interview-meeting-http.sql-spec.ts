@@ -11,6 +11,7 @@ import { InterviewSession } from '../src/recruitment/entities/interview-session.
 import { RecruitmentProfile } from '../src/recruitment/entities/recruitment-profile.entity';
 import { MEETING_CONSENT_VERSION } from '../src/recruitment/interview-meeting-policy';
 import { InterviewMeetingService } from '../src/recruitment/interview-meeting.service';
+import { RecruitmentService } from '../src/recruitment/recruitment.service';
 import { MEETING_SIGNAL_POLICY } from '../src/recruitment/meeting-signal-policy';
 import { InterviewMeetingSignalsService } from '../src/recruitment/interview-meeting-signals.service';
 import { TrackInterviewMeetingSignals1797309900000 } from '../src/database/migrations/1797309900000-TrackInterviewMeetingSignals';
@@ -97,6 +98,8 @@ describe('Meeting lifecycle — authenticated HTTP and real isolated SQL', () =>
   });
 
   it('counts distinct fullscreen departures in chat without a meeting and cancels the interview on the fourth', async () => {
+    const profiles = db.getRepository(RecruitmentProfile);
+    await profiles.update(session.profileId, { currentInterviewSessionId: session.id });
     const endpoint = route() + '/fullscreen-departures';
     const get = () => api().get(endpoint).set('Authorization', 'Bearer ' + token);
     const post = (incidentId: string, auth = token) => api().post(endpoint).set('Authorization', 'Bearer ' + auth).send({ incidentId });
@@ -113,10 +116,22 @@ describe('Meeting lifecycle — authenticated HTTP and real isolated SQL', () =>
     expect((await post(randomUUID()).expect(200)).body.count).toBe(4);
     const persisted = await db.getRepository(InterviewSession).findOneByOrFail({ id: session.id });
     expect(persisted.status).toBe('cancelled');
+    expect(await profiles.findOneByOrFail({ id: session.profileId })).toMatchObject({ status: 'failed', attemptCount: 2 });
+    const hub = () => api().get('/api/v1/recruitment/me').set('Authorization', 'Bearer ' + token);
+    const failedHub = { status: 'failed', currentInterviewSessionId: null, interviewEndReason: 'FULLSCREEN_DEPARTURE_LIMIT', result: null };
+    const [termination] = await db.query(`SELECT createdAt FROM audit_logs
+      WHERE targetType='interview_session' AND targetId=CONVERT(nvarchar(36),@0) AND action='interview.fullscreen.limit_exceeded'`, [session.id]);
+    const nextEligibleAt = new Date(termination.createdAt.getTime() + app.get(RecruitmentService).attemptConfig().retakeCooldownHours * 3_600_000).toISOString();
+    expect((await hub().expect(200)).body).toMatchObject({ ...failedHub, nextEligibleAt });
+    const blocked = await api().post('/api/v1/recruitment/me/interviews').set('Authorization', 'Bearer ' + token).expect(409);
+    expect(blocked.body).toMatchObject({ code: 'INTERVIEW_RETAKE_COOLDOWN' });
     const [result] = await db.query('SELECT COUNT(*) total FROM recruitment_results WHERE sessionId=@0', [session.id]);
     expect(result.total).toBe(0);
+    // Historical cancellations recorded the same audit outcome while leaving the profile in progress.
+    await profiles.update(session.profileId, { status: 'interview_in_progress' });
     await app.close(); await startApp();
     expect((await get().expect(200)).body).toEqual({ count: 4, limit: 4, ended: true });
+    expect((await hub().expect(200)).body).toMatchObject({ ...failedHub, nextEligibleAt });
   });
 
   it('requires renewed consent for display metadata, persists finite source events and preserves history on rollback', async () => {

@@ -15,7 +15,7 @@ import { DataSource, EntityManager, Repository } from 'typeorm';
 import { AuditLog } from '../audit/entities/audit-log.entity';
 import { TaskStatusHistory } from '../tasks/entities/task-status-history.entity';
 import { AiService } from '../ai/ai.service';
-import { aiErrorCode } from '../ai/ai-errors';
+import { aiErrorCode, AiInvalidResponseError } from '../ai/ai-errors';
 import { AuditService } from '../audit/audit.service';
 import { Assignment } from '../assignments/entities/assignment.entity';
 import { Project } from '../projects/entities/project.entity';
@@ -32,6 +32,7 @@ import { PermissionsService } from '../rbac/permissions.service';
 import { resolveOwnership, type Ownership } from '../rbac/ownership';
 import { TemplatesService } from '../templates/templates.service';
 import { validateSprintPlan, type SprintPlan } from './sprint-plan.schema';
+import { deliveryPlanIssues } from './template-plan-delivery';
 import { AiGenerationBatch } from './entities/ai-generation-batch.entity';
 import { learningAssessment } from '../recruitment/learning-assessment';
 import { Notification } from '../notifications/entities/notification.entity';
@@ -343,6 +344,8 @@ export class AiGenerationService implements OnModuleInit,OnModuleDestroy {
       businessRules: pick('businessRules'),
       roles: pick('roleDetails') ?? pick('roles'),
       blueprint: pick('sprints'),
+      deliveryMode: pick('deliveryMode'),
+      milestones: pick('milestones'),
       expectedOutputs: pick('expectedOutputs'),
       acceptance: pick('acceptance'),
     };
@@ -389,7 +392,12 @@ export class AiGenerationService implements OnModuleInit,OnModuleDestroy {
             startDate: opts.startDate ?? session.startDate,
           },
           schemaName: 'sprint-plan',
-          validate: raw => validateSprintPlan(raw, opts.sprintCount, { start: session.startDate, end: session.endDate }),
+          validate: raw => {
+            const plan = validateSprintPlan(raw, opts.sprintCount, { start: session.startDate, end: session.endDate });
+            const issues = deliveryPlanIssues(snapshot?.definition ?? null, plan, members);
+            if (issues.length) throw new AiInvalidResponseError(issues.join(' '));
+            return plan;
+          },
           modelOptions: { temperature: 0.2, maxOutputTokens: 12000 },
         },
       });
@@ -509,6 +517,8 @@ export class AiGenerationService implements OnModuleInit,OnModuleDestroy {
       // Lock the current roster while validating assignees and writing tasks.
       await em.query('SELECT id FROM assignments WITH (UPDLOCK, HOLDLOCK) WHERE projectId = @0 AND sessionId = @1 AND status = \'active\'', [project.id, session.id]);
       const members = await this.memberContext(project.id, session.id, em);
+      const deliveryIssues = deliveryPlanIssues(definition, plan, members);
+      if (deliveryIssues.length) throw new BadRequestException({ code: 'INCOMPLETE_DELIVERY_PLAN', message: deliveryIssues.join(' '), details: deliveryIssues });
       const memberIds = new Set(members.map((m) => m.userId.toLowerCase()));
       const sprintIds: string[] = [];
       const taskIds: string[] = [];

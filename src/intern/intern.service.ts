@@ -54,6 +54,7 @@ export interface InternWorkspaceV2
   status: InternWorkspaceStatus;
   recruitment: RecruitmentLifecycleInfo | null;
   hasAssignmentHistory: boolean;
+  orientationPending?: boolean;
 }
 
 const EMPTY_SUMMARY: InternTaskWorkspaceData['taskSummary'] = {
@@ -122,15 +123,27 @@ export class InternService {
       };
     }
 
-    // ── Passed: Phase 2/3 semantics apply (unassigned/active) ────────────
-    const base = await this.assignmentsService.workspace(userId);
-    const hasAssignmentHistory = base.status === 'active' || await this.assignmentsService.hasAssignmentHistory(userId);
     const recruitment: RecruitmentLifecycleInfo = {
       status: recruitmentStatus,
       selectedRole: profile?.selectedRole ?? null,
       attemptCount: profile?.attemptCount ?? 0,
       recruitedAt: profile?.recruitedAt ?? null,
     };
+    if (profile?.orientationPending) {
+      return {
+        status: 'unassigned',
+        orientationPending: true,
+        assignment: null,
+        hasAssignmentHistory: false,
+        recruitment,
+        currentSprint: null,
+        taskSummary: EMPTY_SUMMARY,
+        focusedTask: null,
+      };
+    }
+
+    const base = await this.assignmentsService.workspace(userId);
+    const hasAssignmentHistory = base.status === 'active' || await this.assignmentsService.hasAssignmentHistory(userId);
     if (base.status !== 'active' || !base.assignment) {
       return {
         ...base,

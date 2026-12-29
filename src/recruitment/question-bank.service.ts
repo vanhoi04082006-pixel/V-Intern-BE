@@ -22,7 +22,7 @@ export class QuestionBankService {
     await this.authorize(actor);
     const params = [q.roleCode ?? null, q.phase ?? null, q.difficulty ?? null, q.status ? q.status === 'active' ? 1 : 0 : null, q.search?.trim() ? `%${q.search.trim()}%` : null, (q.page - 1) * q.pageSize, q.pageSize];
     const where = `WHERE (@0 IS NULL OR roleCode=@0) AND (@1 IS NULL OR CASE WHEN category='technical' THEN 'technical' WHEN JSON_VALUE(rubricJson,'$.phase') IN ('introduction','english') THEN JSON_VALUE(rubricJson,'$.phase') ELSE 'communication' END=@1)
-      AND (@2 IS NULL OR difficulty=@2) AND (@3 IS NULL OR isActive=@3) AND (@4 IS NULL OR prompt LIKE @4)`;
+      AND (@2 IS NULL OR difficulty=@2) AND (@3 IS NULL OR isActive=@3) AND (@4 IS NULL OR prompt COLLATE Vietnamese_100_CI_AI LIKE @4)`;
     const [rows, count, coverage]: [QuestionRow[], Array<{ total: number }>, Array<{ roleCode: string; phase: string; count: number }>] = await Promise.all([
       this.db.query(`SELECT * FROM interview_questions ${where} ORDER BY roleCode,sortOrder,id OFFSET @5 ROWS FETCH NEXT @6 ROWS ONLY`, params),
       this.db.query(`SELECT COUNT(*) total FROM interview_questions ${where}`, params),

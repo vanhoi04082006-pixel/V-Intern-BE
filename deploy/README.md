@@ -44,4 +44,16 @@ docker compose --env-file release.env up -d --wait
 
 ## Kiểm tra và quay lui
 
+### GitHub và máy chấm bài
+
+1. Điền `GITHUB_WEBHOOK_URL` theo địa chỉ HTTPS công khai của V-INTERN, kết thúc bằng `/api/v1/github/webhook`. Điền `GITHUB_WEBHOOK_SECRET` từ kho bí mật. Quản trị viên liên kết GitHub và chọn tài khoản tạo kho chung một lần. V-INTERN tự đăng ký nhận cập nhật cho kho mới. Với kho đã có, chủ kho mở phiên thực tập → GitHub và bật nhận cập nhật.
+2. Chuẩn bị máy chấm theo [hướng dẫn grading worker](../grading-runner/README.md). Trên máy chấm Linux đã cài dịch vụ, chạy `sudo systemctl enable --now vintern-grader.service` để dịch vụ tự khởi động cùng máy. Trỏ `GRADING_RUNNER_URL` đến `/grade` qua HTTPS trên mạng nội bộ. Cấp cùng thông tin xác thực và cấu hình bộ kiểm thử tương ứng ở hai đầu qua kho bí mật.
+3. Chạy lệnh kiểm tra cấu hình bên dưới với cấu hình phát hành. Thêm `--probe-runner` khi máy chấm đã khởi động để kiểm tra kết nối và xác thực. Cả hai chế độ chỉ in tên cài đặt cần sửa và trạng thái. Với bản phát hành Windows, dùng `node --env-file=api.env dist/scripts/check-grading-integrations.js` từ thư mục Backend đã phát hành.
+
+```sh
+docker compose --env-file release.env run --rm --no-deps api node dist/scripts/check-grading-integrations.js
+```
+
+Sau khi mở dịch vụ, kiểm tra một cập nhật GitHub đã vào đúng phiên và chấm một bài thử có kết quả xác minh. Quản trị viên xem trạng thái tại **Vận hành & Cấu hình AI → Kho mã và máy chấm**.
+
 Kiểm tra HTTPS, `/api/v1/health`, đăng nhập và tải lại trang ở cả ba vai trò, thư viện mẫu và ZIP, rồi kiểm tra email, OAuth GitHub, webhook, AI và grader bằng một lượt trên staging. Quay lui bằng cặp image digest trước đó nếu schema vẫn tương thích. Với thay đổi schema không tương thích, phục hồi bản sao lưu đã xác minh theo quy trình SQL Server.

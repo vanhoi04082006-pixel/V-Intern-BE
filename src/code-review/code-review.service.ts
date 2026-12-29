@@ -367,7 +367,7 @@ export class CodeReviewService {
           currentTask.status = 'doing';
           await em.save(Task, currentTask);
           await em.insert(TaskStatusHistory, { taskId: task.id, fromStatus: 'review', toStatus: 'doing', changedById: null,
-            reason: `AI yêu cầu chỉnh sửa: ${output.data.summary}`.slice(0, 512) });
+            reason: `Cần chỉnh sửa bài nộp: ${output.data.summary}`.slice(0, 512) });
           await em.insert(AuditLog, { actorId: null, action: 'submission.ai_returned', targetType: 'task_submission', targetId: id,
             detail: JSON.stringify({ taskId: task.id, reviewId, aiRunId: output.run.id, headSha: submission.headSha }) });
         }
@@ -375,13 +375,13 @@ export class CodeReviewService {
             type: `task.ai_review.${status}`,
             title:
               status === "awaiting_instructor"
-                ? `AI đề xuất đạt: ${task.code} — cần xác nhận`
-                : status === 'needs_changes' ? `AI chấm chưa đạt: ${task.code} — cần sửa và nộp lại`
-                  : `AI chưa thể kết luận: ${task.code}`,
+                ? `Bài ${task.code} đủ điều kiện chuyển giảng viên duyệt`
+                : status === 'needs_changes' ? `Bài ${task.code} chưa đạt yêu cầu, cần sửa và nộp lại`
+                  : `Chưa đủ căn cứ để chấm bài ${task.code}`,
             body:
               status === "inconclusive"
                 ? 'Kết quả: Chưa đủ bằng chứng để kết luận; chưa phải bài làm không đạt.\nNhận xét:\n' + output.data.summary.slice(0, 1000) + '\nBước tiếp theo: Xem giới hạn và bằng chứng còn thiếu trong chi tiết bài nộp, sau đó chạy lại đánh giá khi đủ điều kiện.'
-                : `Điểm AI: ${output.data.score}/100 (chưa phải điểm chính thức)\nNhận xét:\n${output.data.summary.slice(0, 1000)}\nBước tiếp theo: ${status === 'needs_changes' ? 'Xem từng lỗi và kết quả kiểm thử trong chi tiết bài nộp. Sửa code, kiểm thử và nộp lại.' : 'Chờ giảng viên review và xác nhận kết quả chính thức.'}`,
+                : `Điểm sơ bộ: ${output.data.score}/100\nNhận xét:\n${output.data.summary.slice(0, 1000)}\nBước tiếp theo: ${status === 'needs_changes' ? 'Xem từng lỗi và kết quả kiểm thử trong chi tiết bài nộp. Sửa bài, kiểm thử và nộp lại.' : 'Chờ giảng viên duyệt và xác nhận điểm chính thức.'}`,
           };
         await notifyInTransaction(em, [submission.internId], { ...payload, category: 'task', linkUrl: `/intern/work/${task.id}` });
         await notifySubmissionReviewer(em, task.id, payload);

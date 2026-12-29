@@ -5,7 +5,7 @@ it('notifies an AI rejection with an explicit outcome type and actionable sectio
   const f = fixture({ score: 35 }); await f.run();
   expect(f.state.notifications).toEqual(expect.arrayContaining([expect.objectContaining({
     type: 'task.ai_review.needs_changes', title: expect.stringContaining('chưa đạt'),
-    body: expect.stringMatching(/Điểm AI:[\s\S]*Nhận xét:[\s\S]*Bước tiếp theo:/),
+    body: expect.stringMatching(/Điểm sơ bộ:[\s\S]*Nhận xét:[\s\S]*Bước tiếp theo:/),
   })]));
 });
 

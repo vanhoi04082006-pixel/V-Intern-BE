@@ -220,8 +220,8 @@ export class ApplicationsService {
           app.id,
           "verified",
           readable
-            ? "Email đã xác minh. Hồ sơ đang chờ Agent phân tích."
-            : "Email đã xác minh. CV chưa có đủ văn bản đọc được; cần bổ sung, hệ thống chưa có OCR.",
+            ? "Email đã xác minh. CV đang chờ phân tích."
+            : "Email đã xác minh. Hệ thống chưa đọc được đủ thông tin trong CV. Hãy tải lên bản CV rõ hơn.",
         );
       else
         await this.event(em, app.id, "email_reverified", "Email đã được xác minh lại. Lịch hẹn, vai trò và số lượt phỏng vấn được giữ nguyên.");
@@ -246,7 +246,7 @@ export class ApplicationsService {
   }
   async view(app: CandidateApplication) {
     const [round] = await this.db.query("SELECT name FROM recruitment_rounds WHERE id=@0", [app.roundId]);
-    const timeline = await this.db.query(
+    const events: { kind: string; message: string; createdAt: Date }[] = await this.db.query(
       "SELECT kind,message,createdAt FROM application_events WHERE applicationId=@0 ORDER BY createdAt,id",
       [app.id],
     );
@@ -272,7 +272,15 @@ export class ApplicationsService {
       matchedRole: app.matchedRole,
       revision: app.revision,
       hasCv: !!app.fileId,
-      timeline,
+      timeline: events.map(event => ({
+        ...event,
+        message: event.kind === "coordinated"
+          ? "Hồ sơ được xếp vào khung phỏng vấn sớm nhất còn chỗ."
+          : event.message.replace(
+            "Email đã xác minh. Hồ sơ đang chờ Agent phân tích.",
+            "Email đã xác minh. CV đang chờ phân tích.",
+          ),
+      })),
       booking: bookingRow ? booking : null,
       credentialMailStatus: credentialMail?.status ?? null,
       credentialCanResend: credentialMail?.canResend ?? false,
@@ -392,7 +400,7 @@ export class ApplicationsService {
       {
         profileStatus: profile.status,
         attemptCount: profile.attemptCount,
-        lastFailedAt: await this.recruitment.latestFailedResultAt(profile.id),
+        lastFailedAt: await this.recruitment.latestFailedAttemptAt(profile.id),
       },
       this.recruitment.attemptConfig(),
       serverNow,

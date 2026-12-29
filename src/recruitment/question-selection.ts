@@ -1,3 +1,5 @@
+import { graduateQuestionTag } from './graduate-questions';
+
 /** Version 2: two introductions, six role questions, two English questions.
  * Scoring categories stay technical/soft for compatibility with old snapshots.
  */
@@ -66,12 +68,19 @@ export function selectSessionQuestions(
   if (english.length < 2) missing.push({ category: 'soft', needed: 2, available: english.length });
   if (missing.length) throw new QuestionPoolInsufficientError(roleCode, missing);
   const technicalSelection: SelectableQuestion[] = [];
+  const graduatePool = technical.filter(question => {
+    try {
+      const tags: unknown = (JSON.parse(question.rubricJson) as { tags?: unknown }).tags;
+      return Array.isArray(tags) && tags.includes(graduateQuestionTag);
+    } catch { return false; }
+  });
+  const availableTechnical = graduatePool.length >= TECHNICAL_QUESTION_COUNT ? graduatePool : technical;
   for (const [difficulty, count] of [['easy', 2], ['medium', 3], ['hard', 1]] as const) {
-    const candidates = technical.filter(q => q.difficulty === difficulty);
+    const candidates = availableTechnical.filter(q => q.difficulty === difficulty);
     technicalSelection.push(...sampleWithoutReplacement(candidates, Math.min(count, candidates.length)));
   }
   const selectedIds = new Set(technicalSelection.map(q => q.id));
-  technicalSelection.push(...sampleWithoutReplacement(technical.filter(q => !selectedIds.has(q.id)), TECHNICAL_QUESTION_COUNT - technicalSelection.length));
+  technicalSelection.push(...sampleWithoutReplacement(availableTechnical.filter(q => !selectedIds.has(q.id)), TECHNICAL_QUESTION_COUNT - technicalSelection.length));
   const difficultyOrder: Record<string, number> = { easy: 0, medium: 1, hard: 2 };
   technicalSelection.sort((a, b) => (difficultyOrder[a.difficulty] ?? 1) - (difficultyOrder[b.difficulty] ?? 1));
   const ordered = [...sampleWithoutReplacement(introduction, 2), ...technicalSelection, ...sampleWithoutReplacement(english, 2)];

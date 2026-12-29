@@ -12,6 +12,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { isDeadlockViolation } from '../common/utils/db-errors';
 import { AuditLog } from '../audit/entities/audit-log.entity';
+import { computeAttemptGate } from './attempt-policy';
 import {
   INTERVIEW_ANSWER_MAX_LENGTH,
   INTERVIEW_ANSWER_MIN_LENGTH,
@@ -174,40 +175,27 @@ export class InterviewService {
       }
 
       const admissionNow = this.recruitmentService.admissions.now();
+      const admissionPhase = admission ? this.recruitmentService.admissions.phase(admission, admissionNow) : null;
+      if (admission && admissionPhase === 'no_show') {
+        await this.recruitmentService.admissions.noShow(em,admission,admissionNow);
+        // Commit attendance before returning the HTTP conflict; throwing here would undo no-show.
+        return { blocked: { code: 'INTERVIEW_NO_SHOW', message: 'Bạn chưa bắt đầu trong 15 phút từ giờ hẹn. Hồ sơ chờ đợt tiếp theo; số lượt và lịch sử được giữ.' } };
+      }
+      const gate = computeAttemptGate({
+        profileStatus: profile.status,
+        attemptCount: profile.attemptCount,
+        lastFailedAt: await this.recruitmentService.latestFailedAttemptAt(profile.id, em),
+      }, this.recruitmentService.attemptConfig(), admissionNow);
+      if (!gate.allowed) {
+        const code = gate.reason === 'ATTEMPT_LIMIT' ? 'INTERVIEW_ATTEMPT_LIMIT' : 'INTERVIEW_RETAKE_COOLDOWN';
+        const message = gate.reason === 'ATTEMPT_LIMIT' ? 'No interview attempts remaining.' : 'Retake cooldown is still active.';
+        throw conflict(code, message, { attemptsRemaining: gate.attemptsRemaining, nextEligibleAt: gate.nextEligibleAt });
+      }
       if (admission) {
-        const phase = this.recruitmentService.admissions.phase(admission,admissionNow);
-        if (phase === 'no_show') {
-          await this.recruitmentService.admissions.noShow(em,admission,admissionNow);
-          // Commit attendance before returning the HTTP conflict; throwing here would undo no-show.
-          return { blocked: { code: 'INTERVIEW_NO_SHOW', message: 'Bạn chưa bắt đầu trong 15 phút từ giờ hẹn. Hồ sơ chờ đợt tiếp theo; số lượt và lịch sử được giữ.' } };
-        }
-        if (phase === 'waiting') throw conflict('INTERVIEW_NOT_STARTED_YET','Chưa đến giờ phỏng vấn. Hãy đợi tại phòng chờ.',{startsAt:admission.booking?.startsAt,serverNow:admissionNow.toISOString()});
-        if (phase === 'started') throw conflict('INTERVIEW_SCHEDULE_USED','Lịch này đã được dùng. Lần phỏng vấn tiếp theo cần lịch hẹn mới.');
-        if (phase !== 'ready' || !admission.booking) throw conflict('INTERVIEW_SCHEDULE_REQUIRED','Chưa có lịch phỏng vấn đang hiệu lực. Liên hệ giảng viên.');
+        if (admissionPhase === 'waiting') throw conflict('INTERVIEW_NOT_STARTED_YET','Chưa đến giờ phỏng vấn. Hãy đợi tại phòng chờ.',{startsAt:admission.booking?.startsAt,serverNow:admissionNow.toISOString()});
+        if (admissionPhase === 'started') throw conflict('INTERVIEW_SCHEDULE_USED','Lịch này đã được dùng. Lần phỏng vấn tiếp theo cần lịch hẹn mới.');
+        if (admissionPhase !== 'ready' || !admission.booking) throw conflict('INTERVIEW_SCHEDULE_REQUIRED','Chưa có lịch phỏng vấn đang hiệu lực. Liên hệ giảng viên.');
         if (profile.selectedRole !== admission.booking.roleCode) throw conflict('RECRUITMENT_SCHEDULE_ROLE_LOCKED','Nghề trong hồ sơ khác lịch đã xếp. Cần giảng viên kiểm tra trước khi bắt đầu.');
-      }
-
-      // (3) Attempt + cooldown policy (spec 19) — under the profile lock.
-      const attemptConfig = this.recruitmentService.attemptConfig();
-      const lastFailedAt = await this.recruitmentService.latestFailedResultAt(profile.id);
-      // attemptCount is consumed at START; the gate checks the count BEFORE
-      // incrementing (attemptNumber = attemptCount + 1).
-      if (profile.attemptCount >= attemptConfig.maxAttempts) {
-        throw conflict('INTERVIEW_ATTEMPT_LIMIT', 'No interview attempts remaining.', {
-          attemptsRemaining: 0,
-          nextEligibleAt: null,
-        });
-      }
-      if (lastFailedAt && attemptConfig.retakeCooldownHours > 0) {
-        const nextEligibleAt = new Date(
-          lastFailedAt.getTime() + attemptConfig.retakeCooldownHours * 3_600_000,
-        );
-        if (nextEligibleAt.getTime() > Date.now()) {
-          throw conflict('INTERVIEW_RETAKE_COOLDOWN', 'Retake cooldown is still active.', {
-            attemptsRemaining: attemptConfig.maxAttempts - profile.attemptCount,
-            nextEligibleAt,
-          });
-        }
       }
 
       // New attempts require a recruiting career; already-started sessions stay readable.

@@ -310,4 +310,30 @@ export const LEGACY_LEARNING_LIBRARY: CreateTemplateDto[] = [
   }),
 ];
 
-export const LEARNING_LIBRARY: CreateTemplateDto[] = [...LEGACY_LEARNING_LIBRARY, ...EXTRA_BLUEPRINTS].map(enrichLearningBlueprint);
+export const PREVIOUS_LEARNING_LIBRARY: CreateTemplateDto[] = [...LEGACY_LEARNING_LIBRARY, ...EXTRA_BLUEPRINTS].map(enrichLearningBlueprint);
+
+export const LEARNING_LIBRARY: CreateTemplateDto[] = PREVIOUS_LEARNING_LIBRARY.map(source => {
+  const fullstack = source.roles.includes('backend') && source.roles.includes('frontend');
+  const deliveryMode = fullstack ? 'fullstack' : 'frontend';
+  const prior = source.sprints.flatMap(sprint => sprint.tasks);
+  const handover: TemplateTaskDto = {
+    key: 'ban-giao', title: 'Kiểm thử bản đã ghép và bàn giao', role: fullstack ? 'backend' : 'frontend',
+    requirements: fullstack
+      ? 'Ghép PR vào nhánh mặc định theo thứ tự. Chạy FE với API và SQL Server của sản phẩm. Chạy kịch bản chính, tải lại dữ liệu và thử trường hợp API trả lỗi trước khi demo.'
+      : 'Chạy bản giao diện đã ghép với dữ liệu mẫu. Kiểm tra luồng chính, nhập sai, bàn phím và màn hình hẹp rồi ghi lại kịch bản demo.',
+    expectedOutput: 'Commit bàn giao trên nhánh mặc định, README tái lập được, dữ liệu demo và kết quả kiểm thử cho các chức năng bắt buộc.',
+    storyPoints: 3, dependsOn: prior.map(item => item.key!),
+    dod: ['Chạy được bản tổng hợp từ thư mục mới theo README.', 'Kịch bản thành công và trường hợp lỗi đều có bằng chứng.', 'Tài liệu và commit bàn giao khớp với lần chạy thử.'],
+  };
+  return {
+    ...source, deliveryMode,
+    sprints: source.sprints.map((sprint, index) => index === source.sprints.length - 1 ? { ...sprint, tasks: [...sprint.tasks, handover] } : sprint),
+    milestones: [...(source.milestones ?? []), {
+      title: 'Chạy lại bản bàn giao', day: source.estimatedDurationDays!, taskKeys: ['ban-giao'],
+      acceptance: 'Giảng viên chạy lại từ commit bàn giao, đối chiếu từng chức năng và kiểm tra một trường hợp lỗi.',
+    }],
+    documentation: `${source.documentation}\n\nKho của phiên và quy trình ghép\n${fullstack
+      ? 'Dùng một repo với apps/web và apps/api, tài liệu hợp đồng ở docs. Chốt đầu vào, đầu ra và lỗi API trước khi FE và BE làm song song. Một người phụ trách mỗi phần cấu hình hoặc migration dùng chung.'
+      : 'Dùng một repo với giao diện và dữ liệu demo, lưu cách chạy trong README.'}\nMỗi nhiệm vụ có một nhánh và một PR. Nộp PR đang mở. Khi có xung đột, cập nhật nhánh chính, giải quyết cùng người phụ trách và chạy lại kiểm thử trước khi nộp commit mới.\nMốc cuối: chạy toàn bộ chức năng bắt buộc và tình huống lỗi trên bản đã ghép, ghi kết quả và mã commit vào bàn giao.`,
+  };
+});

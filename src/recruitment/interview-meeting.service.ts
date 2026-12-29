@@ -5,6 +5,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { AuditLog } from '../audit/entities/audit-log.entity';
 import { PermissionsService } from '../rbac/permissions.service';
 import { InterviewSession } from './entities/interview-session.entity';
+import { RecruitmentProfile } from './entities/recruitment-profile.entity';
 import { MEETING_CONSENT_VERSION, MEETING_POLICY_VERSION, MeetingIntent, MeetingStatus, meetingIntent, nextMeetingStatus } from './interview-meeting-policy';
 import { MeetingMediaRegistry } from './speech/meeting-media.registry';
 
@@ -56,6 +57,9 @@ export class InterviewMeetingService {
           if (count === 4) {
             session.status = 'cancelled';
             await em.save(session);
+            await em.update(RecruitmentProfile, {
+              id: session.profileId, userId: user, currentInterviewSessionId: session.id, status: 'interview_in_progress',
+            }, { status: 'failed' });
             await ledger.insert({ ...criteria, action: 'interview.fullscreen.limit_exceeded', detail: JSON.stringify({ count }) });
           }
         }

@@ -1,6 +1,7 @@
 import { DataSource } from 'typeorm';
 import { ensureRecruitmentQuestions, QUESTION_BANK_TOTAL } from './question-seed';
 import { RECRUITMENT_ROLE_CODES } from './recruitment-roles';
+import { graduateQuestionTag } from './graduate-questions';
 
 describe('role-specific question library', () => {
   it('seeds at least 180 complete questions with adequate variety in every role, then reruns without edits', async () => {
@@ -13,7 +14,9 @@ describe('role-specific question library', () => {
     expect(RECRUITMENT_ROLE_CODES).toContain('fullstack');
     for (const role of RECRUITMENT_ROLE_CODES) {
       const questions = rows.filter(q => q.roleCode === role);
-      expect(questions.filter(q => q.category === 'technical').length).toBeGreaterThanOrEqual(20);
+      const technical = questions.filter(q => q.category === 'technical');
+      expect(technical).toHaveLength(20);
+      expect(technical.every(q => JSON.parse(q.rubricJson).tags.includes(graduateQuestionTag))).toBe(true);
       expect(new Set(questions.map(q => q.sortOrder)).size).toBe(questions.length);
       expect(new Set(questions.map(q => q.prompt)).size).toBe(questions.length);
       for (const question of questions) {

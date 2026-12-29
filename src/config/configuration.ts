@@ -58,7 +58,7 @@ export interface AppConfig {
   recruitment: {
     interviewDurationMinutes: number; // default 30 (approved copy: "30 phút")
     maxAttempts: number; // default 3
-    retakeCooldownHours: number; // default 24 after a failed evaluation
+    retakeCooldownHours: number; // default 24 after a failed attempt
   };
 }
 

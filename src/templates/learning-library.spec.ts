@@ -19,7 +19,10 @@ describe("complete small learning blueprints", () => {
       expect(template.architecture?.entities.length).toBeGreaterThan(0);
       expect(template.architecture?.frontendPages.length).toBeGreaterThan(0);
       expect(template.businessRules?.length).toBeGreaterThan(0);
-      expect(template.milestones?.length).toBe(2);
+      expect(template.milestones).toHaveLength(3);
+      const handover = template.sprints.flatMap(sprint => sprint.tasks).find(task => task.key === 'ban-giao');
+      expect(handover?.dependsOn).toHaveLength(template.sprints.flatMap(sprint => sprint.tasks).length - 1);
+      expect(template.milestones?.at(-1)?.taskKeys).toEqual(['ban-giao']);
       expect(template.roleDetails?.map((r) => r.code)).toEqual(template.roles);
       expect(template.sprints.reduce((n, s) => n + s.durationDays, 0)).toBe(14);
       for (const role of template.roles) {

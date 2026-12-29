@@ -8,7 +8,7 @@ import { BUSINESS_AGENTS } from '../../agents/definitions/business-agents';
 import { localOllamaEndpoint,OllamaProvider } from '../providers/ollama.provider';
 export const LOCAL_AI_POLICY_KEY='ai.local.runtime';
 export interface LocalAiPolicy {version:number;endpoint:string;model:string;modelMap:Record<string,string>;timeoutMs:number;contextTokens:number;maxOutputTokens:number;keepAliveSeconds:number;maxRetries:number}
-export const LOCAL_MODEL_KEYS=[...new Set([...BUSINESS_AGENTS.flatMap(a=>[a.id,...a.features]),'knowledge-assistant','agent.knowledge-assistant','knowledge-agent-decision','cv-quality-screening','local-connectivity-check'])];
+export const LOCAL_MODEL_KEYS=[...new Set([...BUSINESS_AGENTS.flatMap(a=>[a.id,...a.features]),'knowledge-assistant','agent.knowledge-assistant','knowledge-agent-decision','cv-quality-screening','report-suggestions','local-connectivity-check'])];
 export function localPolicyDefaults(config:ConfigService):LocalAiPolicy{return {version:0,endpoint:config.get<string>('OLLAMA_BASE_URL','http://127.0.0.1:11434'),model:config.get<string>('OLLAMA_MODEL',''),modelMap:JSON.parse(config.get<string>('OLLAMA_MODEL_MAP_JSON','{}')) as Record<string,string>,timeoutMs:Number(config.get('OLLAMA_TIMEOUT_MS',60000)),contextTokens:Number(config.get('OLLAMA_CONTEXT_TOKENS',8192)),maxOutputTokens:Number(config.get('OLLAMA_MAX_OUTPUT_TOKENS',4096)),keepAliveSeconds:Number(config.get('OLLAMA_KEEP_ALIVE_SECONDS',60)),maxRetries:Number(config.get('AI_MAX_RETRIES',0))};}
 export function validateLocalPolicy(raw:unknown,config:ConfigService):LocalAiPolicy{
  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw new BadRequestException('Invalid local AI configuration.');const p=raw as Record<string,unknown>;

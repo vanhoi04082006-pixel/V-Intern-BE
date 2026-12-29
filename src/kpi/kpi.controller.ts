@@ -31,7 +31,7 @@ export class KpiPeriodsController {
 
   @Post()
   @RequirePermissions('kpi.manage')
-  @ApiOperation({ summary: 'Create a KPI period (kpi.manage = admin policy): ruleVersion is pinned to kpi-v1' })
+  @ApiOperation({ summary: 'Create a KPI period with an immutable rule and optional target policy snapshot' })
   async create(@Body() dto: CreateKpiPeriodDto, @CurrentUser('userId') userId: string, @Req() req: Request) {
     return this.kpiService.createPeriod(dto, this.ctx(req, userId));
   }
@@ -64,7 +64,7 @@ export class KpiPeriodsController {
   @RequirePermissions('kpi.manage')
   @ApiOperation({
     summary:
-      'Run the deterministic kpi-v1 batch (open→calculating→open): per-user results + full component provenance; concurrent request → 409 KPI_CALCULATION_IN_PROGRESS; finalized periods never recalculate (spec 27/28)',
+      'Run the versioned KPI calculation (open→calculating→open): per-user results and component provenance. A concurrent request returns 409.',
   })
   async calculate(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('userId') userId: string, @Req() req: Request) {
     return this.kpiService.calculate(id, userId, this.ctx(req, userId));

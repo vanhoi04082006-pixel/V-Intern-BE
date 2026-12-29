@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { sandboxArgs, validateCounts } from "./policy.mjs";
+import {
+  publishedStarterChecks, submittedMiniChecks, verifyPublishedStarter, verifySubmittedMiniCommands,
+} from './published-starter.mjs';
 
 export function docker(args, { timeout = 85000, input } = {}) {
   return new Promise((resolve, reject) => {
@@ -76,7 +79,12 @@ export async function runGrade(
     app = `vi-app-${suffix}`,
     tester = `vi-test-${suffix}`;
   let executionStarted = false;
+  const submittedPreflight = 'vi-pre-' + suffix + '-submitted';
   try {
+    const starterChecks = publishedStarterChecks(suite);
+    const commandChecks = submittedMiniChecks(suite);
+    const submissionChecks = suite.checks.filter(check => check?.kind !== 'published-starter' &&
+      check?.kind !== 'submitted-mini-command');
     const source = path.join(directory, "source.tar.gz");
     await writeFile(source, await archive(request), { mode: 0o444 });
     // systemd UMask=0077 masks create-mode bits; the different sandbox UID
@@ -85,6 +93,29 @@ export async function runGrade(
     // A loopback-only namespace has no bridge, host gateway or outbound route.
     executionStarted = true;
     const deadline = Date.now() + 110000;
+    let starterResults;
+    let commandResults;
+    if (starterChecks.length) {
+      const baseline = await execute([
+        ...sandboxArgs(preflight, 'none', suite.runtimeImage),
+        '--rm', '--interactive', '--entrypoint', 'node', suite.runtimeImage, '-e', verifyPublishedStarter,
+      ], { input: JSON.stringify(suite.publishedStarter.files), timeout: 19000 });
+      starterResults = JSON.parse(baseline);
+      if (starterChecks.some(check => typeof starterResults?.[check.command] !== 'boolean')) {
+        throw Error('Invalid published starter results');
+      }
+    }
+    if (commandChecks.length) {
+      const raw = await execute([
+        ...sandboxArgs(submittedPreflight, 'none', suite.runtimeImage),
+        '--rm', '--mount', 'type=bind,src=' + source + ',dst=/submission/source.tar.gz,readonly',
+        '--entrypoint', 'node', suite.runtimeImage, '-e', verifySubmittedMiniCommands,
+      ], { timeout: 24000 });
+      commandResults = JSON.parse(raw);
+      if (commandChecks.some(check => typeof commandResults?.[check.command] !== 'boolean')) {
+        throw Error('Invalid submitted mini command results');
+      }
+    }
     if (suite.command[0] === 'node' && suite.command[1] === '/runner/launch.mjs' && suite.command[2] === 'vite-verified') {
       if (typeof suite.command[3] !== 'string') throw Error('Verified Vite requires a reviewed test entry');
       await execute([
@@ -113,11 +144,20 @@ export async function runGrade(
         "/runner/tester.mjs",
       ],
       {
-        input: JSON.stringify({ checks: suite.checks }),
+        input: JSON.stringify({ checks: submissionChecks }),
         timeout: Math.max(1, Math.min(85000, deadline - Date.now())),
       },
     );
     const report = JSON.parse(output);
+    validateCounts(report, submissionChecks.length);
+    if (starterResults || commandResults) {
+      let submissionIndex = 0;
+      report.results = suite.checks.map(check => {
+        if (check.kind === 'published-starter') return { passed: starterResults[check.command] };
+        if (check.kind === 'submitted-mini-command') return { passed: commandResults[check.command] };
+        return report.results[submissionIndex++];
+      });
+    }
     return {
       ...validateCounts(report, suite.checks.length),
       checks: report.results.map((r, i) => ({ name: String(suite.checks[i].name ?? `Check ${i + 1}`).slice(0, 120), passed: r.passed })),
@@ -131,7 +171,7 @@ export async function runGrade(
     // Fixed generated names only. Kill before removing files, including timeout/startup failure paths.
     try {
       if (executionStarted) {
-        await execute(["rm", "--force", tester, app, preflight], { timeout: 5000 }).catch(
+        await execute(["rm", "--force", tester, app, preflight, submittedPreflight], { timeout: 5000 }).catch(
           () => {},
         );
         const remaining = await execute(
@@ -140,7 +180,7 @@ export async function runGrade(
             "--all",
             "--quiet",
             "--filter",
-            `name=^/(vi-pre-${suffix}|vi-app-${suffix}|vi-test-${suffix})$`,
+            `name=^/(vi-pre-${suffix}(-submitted)?|vi-app-${suffix}|vi-test-${suffix})$`,
           ],
           { timeout: 5000 },
         );

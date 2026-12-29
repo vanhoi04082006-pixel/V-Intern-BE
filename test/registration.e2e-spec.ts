@@ -29,28 +29,32 @@ describe('removed public account registration', () => {
 });
 
 describe('orientation before project placement', () => {
-  it('hides the answer key and enables placement exactly at 4 of 5', async () => {
+  it.each([5, 10])('hides the answer key and enables placement at 80%% for %d questions', async (total) => {
     const id = randomUUID();
     const email = `orientation.${id}@vintern.test`;
     await db.query("INSERT INTO users(id,email,username,displayName,passwordHash,status) VALUES(@0,@1,@2,N'Sinh viên nội quy',@3,'active')", [id, email, `orientation_${id}`, await hash(password, 10)]);
     await db.query("INSERT INTO user_roles(userId,roleId) SELECT @0,id FROM roles WHERE code='intern'", [id]);
     await db.query("INSERT INTO recruitment_profiles(userId,status,selectedRole,recruitedAt,orientationPending) VALUES(@0,'passed','frontend',SYSUTCDATETIME(),1)", [id]);
+    if (total === 5) await db.query('UPDATE recruitment_profiles SET orientationVersion=(SELECT MIN(version) FROM orientation_versions) WHERE userId=@0', [id]);
     const response = await request(app.getHttpServer()).post('/api/v1/auth/login').send({ email, password }).expect(200);
     const auth = `Bearer ${response.body.accessToken}`;
     const orientation = '/api/v1/orientation/me';
     const view = await request(app.getHttpServer()).get(orientation).set('Authorization', auth).expect(200);
-    expect(view.body.questions).toHaveLength(5);
+    expect(view.body.questions).toHaveLength(total);
+    const threshold = total * 0.8;
+    expect(view.body.requiredCorrect).toBe(threshold);
     expect(view.body.questions.every((item: Record<string, unknown>) => !('answer' in item))).toBe(true);
     const [published] = await db.query('SELECT questions FROM orientation_versions WHERE version=@0', [view.body.version]);
     const answerKey = (JSON.parse(published.questions) as Array<{ answer: number }>).map(x => x.answer);
     const attempt = (answers: number[], acknowledged = true) => request(app.getHttpServer()).post(orientation).set('Authorization', auth).send({ version: view.body.version, acknowledged, answers });
     await attempt(answerKey, false).expect(400);
-    const bad = await attempt(answerKey.map((x, i) => i < 2 ? (x + 1) % 3 : x)).expect(201);
-    expect(bad.body).toEqual({ correct: 3, total: 5, passed: false });
+    await attempt(answerKey.slice(1)).expect(400);
+    const bad = await attempt(answerKey.map((x, i) => i <= total - threshold ? (x + 1) % 3 : x)).expect(201);
+    expect(bad.body).toEqual({ correct: threshold - 1, total, passed: false });
     const [pending] = await db.query('SELECT orientationPending FROM recruitment_profiles WHERE userId=@0', [id]);
     expect(pending.orientationPending).toBe(true);
-    const pass = await attempt(answerKey.map((x, i) => i === 0 ? (x + 1) % 3 : x)).expect(201);
-    expect(pass.body).toEqual({ correct: 4, total: 5, passed: true });
+    const pass = await attempt(answerKey.map((x, i) => i < total - threshold ? (x + 1) % 3 : x)).expect(201);
+    expect(pass.body).toEqual({ correct: threshold, total, passed: true });
     const [ready] = await db.query('SELECT orientationPending FROM recruitment_profiles WHERE userId=@0', [id]);
     expect(ready.orientationPending).toBe(false);
   });

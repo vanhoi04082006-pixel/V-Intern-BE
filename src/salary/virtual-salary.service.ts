@@ -15,6 +15,8 @@ import {
 } from './salary-calculator';
 import { KpiPeriod } from '../kpi/entities/kpi-period.entity';
 import { KpiResult } from '../kpi/entities/kpi-result.entity';
+import { KpiMetricResult } from '../kpi/entities/kpi-metric-result.entity';
+import { KPI_TARGET_RULE } from '../kpi/kpi-targets';
 import {
   VirtualSalaryLedger,
   VirtualSalaryLedgerType,
@@ -83,7 +85,20 @@ export class VirtualSalaryService {
           skipped += 1;
           continue;
         }
-        const amount = calculateKpiEarning(baseAmount, Number(result.finalScore));
+        const contributionFactor = Number(result.finalScore) / 100;
+        const earning = calculateKpiEarning(baseAmount, Number(result.finalScore));
+        let performanceBonus = 0;
+        let penalty = 0;
+        if (result.ruleVersion === KPI_TARGET_RULE) {
+          const metric = await em.getRepository(KpiMetricResult).findOne({ where: { kpiResultId: result.id, metricCode: 'technical' } });
+          const source = JSON.parse(metric?.sourceJson ?? 'null');
+          if (!source || !Number.isFinite(source.bonusFactor) || !Number.isFinite(source.penaltyFactor)) {
+            throw conflict('KPI_TARGET_EVIDENCE_MISSING', 'Chưa có đủ căn cứ để tính lương ảo theo mục tiêu.');
+          }
+          performanceBonus = Math.round(baseAmount*source.bonusFactor);
+          penalty = Math.min(earning+performanceBonus,Math.round(baseAmount*source.penaltyFactor));
+        }
+        const amount = earning + performanceBonus - penalty;
         // A valid zero KPI (or rounded-to-zero earning) produces no ledger
         // movement. The frozen ledger CHECK forbids zero amounts; one such
         // intern must not roll back the entire batch for everyone else.
@@ -102,7 +117,8 @@ export class VirtualSalaryService {
           description: `Lương ảo theo KPI kỳ ${period.code} (${period.ruleVersion}): ${Number(result.finalScore)}/100`,
           createdById: actorId,
           idempotencyKey,
-          metadataJson: JSON.stringify({ ruleVersion: result.ruleVersion, finalScore: Number(result.finalScore), baseAmount }),
+          metadataJson: JSON.stringify({ ruleVersion: result.ruleVersion, finalScore: Number(result.finalScore),
+            baseAmount, contributionFactor, earning, performanceBonus, penalty }),
         });
         generated += 1;
         notifiedUserIds.push(result.userId);

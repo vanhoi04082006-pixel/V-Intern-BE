@@ -5,7 +5,7 @@ import { cvCanCancel,cvCanRetry } from './cv-processing-commands';
 import { cvReviewSignals } from './cv-review-signals';
 import { cvCanPrioritize } from './cv-processing-priority';
 
-const where=`(@0 IS NULL OR a.fullName LIKE @0 ESCAPE '!' OR a.email LIKE @0 ESCAPE '!' OR CONVERT(varchar(36),a.id)=@6)
+const where=`(@0 IS NULL OR a.fullName COLLATE Vietnamese_100_CI_AI LIKE @0 ESCAPE '!' OR a.email LIKE @0 ESCAPE '!' OR CONVERT(varchar(36),a.id)=@6)
  AND (@1 IS NULL OR CASE WHEN a.status='queued' AND a.lastCode='WAITING_FOR_AI' THEN 'waiting_for_ai'
  WHEN a.status='analyzing' AND a.leaseToken IS NULL AND a.lastCode IS NOT NULL THEN 'retry_wait' ELSE a.status END=@1)
  AND (@2 IS NULL OR a.roundId=TRY_CONVERT(uniqueidentifier,@2)) AND (@3 IS NULL OR a.createdAt>=CONVERT(datetime2,@3)) AND (@4 IS NULL OR a.createdAt<=CONVERT(datetime2,@4))`;

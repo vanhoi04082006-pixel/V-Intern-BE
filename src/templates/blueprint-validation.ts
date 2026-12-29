@@ -10,6 +10,18 @@ export function validateBlueprint(definition: CreateTemplateDto): void {
   const entries = definition.sprints.flatMap((sprint, index) => sprint.tasks.map(task => ({ task, sprint: index })));
   const keyed = new Map(entries.filter(e => e.task.key).map(e => [e.task.key!, e]));
   if (keyed.size !== entries.filter(e => e.task.key).length) fail('Task keys must be unique.');
+  if (definition.deliveryMode) {
+    const handover = keyed.get('ban-giao')?.task;
+    const requiredRoles = definition.deliveryMode === 'fullstack' ? ['frontend', 'backend'] : [definition.deliveryMode];
+    if (!handover?.dependsOn?.length || !handover.expectedOutput?.trim() || !definition.milestones?.some(m => m.taskKeys.includes('ban-giao'))) {
+      fail('Mẫu cần việc tích hợp và bàn giao với đầu ra, việc phụ thuộc và mốc nghiệm thu.');
+    }
+    if (requiredRoles.some(role => !entries.some(entry => entry.task.role === role && entry.task.key !== 'ban-giao'))) {
+      fail('Mỗi vai trò của sản phẩm phải có công việc triển khai.');
+    }
+    if (definition.deliveryMode === 'fullstack' && !definition.architecture?.apiSuggestions?.length) fail('Mẫu giao diện và máy chủ cần hợp đồng API.');
+    if (entries.some(entry => !entry.task.key || !entry.task.expectedOutput?.trim())) fail('Mỗi việc phải có mã và đầu ra.');
+  }
   const visit = (key: string, active: Set<string>, done: Set<string>): void => {
     if (active.has(key)) fail('Task dependencies must not contain cycles.');
     if (done.has(key)) return;

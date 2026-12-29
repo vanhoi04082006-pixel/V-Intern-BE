@@ -548,7 +548,7 @@ export class InterviewBookingsService {
         {
           profileStatus: profile.status,
           attemptCount: profile.attemptCount,
-          lastFailedAt: await this.recruitment.latestFailedResultAt(profile.id),
+          lastFailedAt: await this.recruitment.latestFailedAttemptAt(profile.id, em),
         },
         limits,
         slot.startsAt,

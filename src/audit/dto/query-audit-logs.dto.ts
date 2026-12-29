@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsDateString, IsOptional, IsUUID } from 'class-validator';
+import { IsDateString, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { PaginationQueryDto } from '../../common/pagination/pagination-query.dto';
 
 export class QueryAuditLogsDto extends PaginationQueryDto {
@@ -13,6 +13,11 @@ export class QueryAuditLogsDto extends PaginationQueryDto {
   @ApiPropertyOptional({ example: 'user.created' })
   @IsOptional()
   action?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  q?: string;
 
   @ApiPropertyOptional({ format: 'date-time' })
   @IsOptional()

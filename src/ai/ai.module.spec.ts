@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { resolveProvider } from './ai.module';
+import { sealToken } from '../github/github-security';
 describe('environment-independent provider selection',()=>{
  it('boots with Ollama unconfigured and never contacts the runtime during provider resolution',async()=>{
   const fetcher=jest.spyOn(global,'fetch'),query=jest.fn().mockResolvedValue([]);
@@ -16,5 +17,25 @@ describe('environment-independent provider selection',()=>{
  });
  it('forbids production mock, mock against primary data, and cloud under local-only policy',async()=>{
   for(const values of [{AI_PROVIDER:'mock',NODE_ENV:'production',AI_MOCK_ENABLED:'true',DB_NAME:'VIntern_LocalAI_fixture'},{AI_PROVIDER:'mock',NODE_ENV:'development',AI_MOCK_ENABLED:'true',DB_NAME:'VIntern_M2_BROWSER'},{AI_PROVIDER:'shopaikey',AI_LOCAL_ONLY:'true'}])await expect(resolveProvider(new ConfigService(values),{} as DataSource)).rejects.toThrow();
+ });
+ it('activates the saved OpenAI connector at startup with a sealed credential and no network call', async () => {
+  const secret = Buffer.alloc(32, 1).toString('base64');
+  const stored = { provider: 'openai', model: 'gpt-test', version: 2, credentials: {
+    openai: sealToken('synthetic-key', secret, 'vintern:ai-source:openai:'),
+  } };
+  const config = new ConfigService({ AI_PROVIDER: 'shopaikey', AI_SOURCE_ENCRYPTION_KEY: secret });
+  const db = { isInitialized: true, query: jest.fn().mockResolvedValue([{ value: JSON.stringify(stored) }]) } as unknown as DataSource;
+  const fetcher = jest.spyOn(global, 'fetch');
+  try {
+    await expect(resolveProvider(config, db)).resolves.toMatchObject({ name: 'openai', model: 'gpt-test' });
+    expect(config.get('AI_SOURCE_ACTIVE_VERSION')).toBe(2);
+    expect(fetcher).not.toHaveBeenCalled();
+  } finally { fetcher.mockRestore(); }
+ });
+ it('does not activate a stored cloud connector on a local-only server', async () => {
+  const config = new ConfigService({ AI_PROVIDER: 'ollama', AI_LOCAL_ONLY: 'true' });
+  const db = { isInitialized: true, query: jest.fn().mockResolvedValue([{ value: '{"provider":"openai","model":"gpt-test","version":2}' }]) } as unknown as DataSource;
+  await expect(resolveProvider(config, db)).resolves.toBeNull();
+  expect(config.get('AI_SOURCE_CONFIGURATION_ERROR')).toBe(true);
  });
 });

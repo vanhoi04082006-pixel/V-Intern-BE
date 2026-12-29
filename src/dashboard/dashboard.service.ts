@@ -1,13 +1,23 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { burndown } from './burndown';
 import { DataSource } from 'typeorm';
 import { PermissionsService } from '../rbac/permissions.service';
 import { presentActivity } from '../audit/activity-presentation';
+import { adminTrainingDetails, adminTrainingSummary } from './admin-training-dashboard';
 
 /** Counts use complete SQL sets, never the first paginated page. Every scope is actor-bound. */
 @Injectable()
 export class DashboardService {
   constructor(private readonly db: DataSource, private readonly permissions: PermissionsService) {}
+
+  async training(actorId: string, cohortId?: string, group?: string, filter?: string, query?: string, page = 1) {
+    if (!await this.permissions.hasRole(actorId, 'admin')) throw new ForbiddenException();
+    const setting = Number(process.env.ADMIN_INACTIVITY_DAYS);
+    const inactiveDays = Number.isInteger(setting) && setting >= 1 && setting <= 365 ? setting : 7;
+    return group
+      ? adminTrainingDetails(this.db, group, filter, cohortId, inactiveDays, query, page)
+      : adminTrainingSummary(this.db, cohortId, inactiveDays);
+  }
 
   async userRoles(ids:string[]) {
     if(!ids.length)return {items:[]};
@@ -80,18 +90,29 @@ export class DashboardService {
   }
 
   async admin() {
-    const [metrics, users, roles, activity, statuses] = await Promise.all([
+    const [metrics, users, roles, activity, statuses, activityByDay] = await Promise.all([
       this.db.query(`SELECT (SELECT COUNT(*) FROM users WHERE status<>'deleted') userCount,
         (SELECT COUNT(DISTINCT ur.userId) FROM user_roles ur JOIN roles r ON r.id=ur.roleId JOIN users u ON u.id=ur.userId WHERE r.code='instructor' AND u.status<>'deleted') instructorCount,
         (SELECT COUNT(DISTINCT ur.userId) FROM user_roles ur JOIN roles r ON r.id=ur.roleId JOIN users u ON u.id=ur.userId WHERE r.code='intern' AND u.status<>'deleted') internCount,
         (SELECT COUNT(*) FROM internship_sessions WHERE status='active') activeSessions,
-        (SELECT COUNT(*) FROM ai_runs WHERE createdAt>=CONVERT(date,SYSUTCDATETIME())) aiRunsToday`),
+        (SELECT COUNT(*) FROM projects WHERE status='active') activeProjects,
+        (SELECT COUNT(*) FROM recruitment_rounds WHERE status='open'
+          AND opensAt<=SYSUTCDATETIME() AND closesAt>SYSUTCDATETIME()) openRounds,
+        (SELECT COUNT(*) FROM cv_applications) cvApplications`),
       this.db.query(`SELECT TOP(5) id,displayName,email,status,lastLoginAt FROM users WHERE status<>'deleted' ORDER BY createdAt DESC,id`),
       this.db.query(`SELECT r.id,r.code,r.name,(SELECT COUNT(*) FROM role_permissions rp WHERE rp.roleId=r.id) permissionCount FROM roles r ORDER BY r.code`),
       this.db.query(`SELECT TOP(6) ev.id,ev.summary,ev.action,ev.createdAt,u.displayName FROM activity_events ev LEFT JOIN users u ON u.id=ev.actorId ORDER BY ev.createdAt DESC`),
       this.db.query(`SELECT status,COUNT(*) count FROM users WHERE status<>'deleted' GROUP BY status`),
+      this.db.query(`WITH days AS (
+        SELECT DATEADD(day,-n,CONVERT(date,DATEADD(hour,7,SYSUTCDATETIME()))) day
+        FROM (VALUES(0),(1),(2),(3),(4),(5),(6)) recent(n)
+      )
+      SELECT CONVERT(char(10),d.day,23) day,COUNT(ev.id) total FROM days d
+      LEFT JOIN activity_events ev ON ev.createdAt>=DATEADD(hour,-7,CAST(d.day AS datetime2))
+        AND ev.createdAt<DATEADD(hour,17,CAST(d.day AS datetime2))
+      GROUP BY d.day ORDER BY d.day`),
     ]);
-    return { metrics: metrics[0], users, roles, activity: activity.map(presentActivity), statuses, generatedAt: new Date() };
+    return { metrics: metrics[0], users, roles, activity: activity.map(presentActivity), statuses, activityByDay, generatedAt: new Date() };
   }
 
   async instructor(actorId: string) {

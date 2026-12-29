@@ -1,5 +1,5 @@
-import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { IsDateString, IsIn, IsOptional, IsString, Length } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
+import { IsDateString, IsIn, IsObject, IsOptional, IsString, Length } from 'class-validator';
 import { PaginationQueryDto } from '../../common/pagination/pagination-query.dto';
 import { KPI_PERIOD_STATUSES } from '../kpi-status.machine';
 
@@ -28,9 +28,13 @@ export class CreateKpiPeriodDto {
   @ApiProperty({ format: 'date-time', description: 'Exclusive end (UTC)' })
   @IsDateString()
   endDate!: string;
+
+  @IsOptional()
+  @IsObject()
+  targetPolicy?: Record<string, unknown>;
 }
 
-export class UpdateKpiPeriodDto extends PartialType(CreateKpiPeriodDto) {}
+export class UpdateKpiPeriodDto extends PartialType(OmitType(CreateKpiPeriodDto, ['targetPolicy'] as const)) {}
 
 export class TransitionKpiPeriodDto {
   @ApiProperty({ enum: KPI_PERIOD_STATUSES })

@@ -24,6 +24,11 @@ for (const entry of entries) {
     command: entry.command,
     checks,
   };
+  if (entry.publishedStarterFile) {
+    suite.publishedStarter = JSON.parse(
+      await readFile(path.resolve(path.dirname(file), entry.publishedStarterFile), 'utf8'),
+    );
+  }
   sandboxArgs("validation", "internal", suite.runtimeImage);
   sandboxArgs("validation", "internal", suite.testerImage);
   if (

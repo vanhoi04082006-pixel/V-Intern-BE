@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { publishedStarterChecks, submittedMiniChecks } from './published-starter.mjs';
 
 export const hash = (value) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -48,6 +49,10 @@ export function validateRequest(body, catalog) {
     suite.checks.length > 50
   )
     throw Error("Invalid trusted suite");
+  const starterChecks = publishedStarterChecks(suite);
+  if (starterChecks.length + submittedMiniChecks(suite).length === suite.checks.length) {
+    throw Error('Missing protected submission checks');
+  }
   return suite;
 }
 export function sandboxArgs(name, network, image) {

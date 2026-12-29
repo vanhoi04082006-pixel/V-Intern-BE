@@ -105,6 +105,18 @@ export class AuthController {
   async me(@CurrentUser('userId') userId: string) {
     return this.authService.me(userId);
   }
+
+  @Get('workspace-guide')
+  @Header('Cache-Control', 'no-store')
+  async workspaceGuide(@CurrentUser('userId') userId: string) {
+    return this.authService.workspaceGuide(userId);
+  }
+
+  @Post('workspace-guide')
+  @HttpCode(200)
+  async finishWorkspaceGuide(@CurrentUser('userId') userId: string) {
+    return this.authService.workspaceGuide(userId,true);
+  }
   @Post('change-password')
   @AllowTemporaryPassword()
   @Throttle({ default: { limit: 5, ttl: 60000 } })

@@ -86,7 +86,7 @@ export class SessionsService {
     }
     if (q.q && q.q.length > 0) {
       const term = `%${q.q}%`;
-      qb.andWhere('(s.code LIKE :term OR s.name LIKE :term)', { term });
+      qb.andWhere('(s.code LIKE :term OR s.name COLLATE Vietnamese_100_CI_AI LIKE :term)', { term });
     }
     if (q.status) qb.andWhere('s.status = :status', { status: q.status });
     if (q.leadInstructorId) qb.andWhere('s.leadInstructorId = :leadInstructorId', { leadInstructorId: q.leadInstructorId });

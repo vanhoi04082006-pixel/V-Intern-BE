@@ -50,6 +50,15 @@ export class AuthService {
     return createHash('sha256').update(raw).digest('hex');
   }
 
+  async workspaceGuide(userId: string, complete = false) {
+    if (complete) {
+      await this.refreshTokens.manager.query(`INSERT INTO workspace_guide_completions(userId)
+        SELECT @0 WHERE NOT EXISTS(SELECT 1 FROM workspace_guide_completions WITH (UPDLOCK,HOLDLOCK) WHERE userId=@0)`,[userId]);
+    }
+    const [row] = await this.refreshTokens.manager.query('SELECT completedAt FROM workspace_guide_completions WHERE userId=@0',[userId]);
+    return { completedAt: row?.completedAt ?? null };
+  }
+
   private refreshTtlMs(): number {
     const days = Number(this.config.get<string>('REFRESH_TOKEN_TTL_DAYS', '7'));
     return days * 24 * 60 * 60 * 1000;

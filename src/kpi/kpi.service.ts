@@ -9,6 +9,7 @@ import { PerformanceService } from '../performance/performance.service';
 import { RecruitmentProfile } from '../recruitment/entities/recruitment-profile.entity';
 import { KPI_ERROR_CODES, KPI_RULE_VERSION_V1, canTransitionKpiPeriod, KpiPeriodStatus } from './kpi-status.machine';
 import { calculateKpiV1, KpiV1Outcome } from './kpi-formula';
+import { calculateKpiTargets, KPI_TARGET_RULE, kpiTargetPolicy, type KpiTargetOutcome } from './kpi-targets';
 import { KpiMetricResult } from './entities/kpi-metric-result.entity';
 import { KpiPeriod } from './entities/kpi-period.entity';
 import { KpiResult } from './entities/kpi-result.entity';
@@ -60,12 +61,16 @@ export class KpiService {
     return period;
   }
 
-  async createPeriod(input: { code: string; name: string; startDate: string; endDate: string }, ctx: ActorContext): Promise<KpiPeriod> {
+  async createPeriod(input: { code: string; name: string; startDate: string; endDate: string; targetPolicy?: unknown }, ctx: ActorContext): Promise<KpiPeriod> {
     const startDate = new Date(input.startDate);
     const endDate = new Date(input.endDate);
     if (!(endDate.getTime() > startDate.getTime())) {
       throw new BadRequestException({ statusCode: 400, code: 'KPI_PERIOD_INVALID_DATES', message: 'endDate must be after startDate.' });
     }
+    const policy = input.targetPolicy === undefined ? null : kpiTargetPolicy.safeParse(input.targetPolicy);
+    if (policy && !policy.success) throw new BadRequestException({
+      code: 'KPI_TARGET_POLICY_INVALID', message: 'Mục tiêu phải từ 1–100%. Tổng trọng số phải bằng 100% và tỷ lệ thưởng, phạt phải từ 0–100%.',
+    });
     return this.dataSource.transaction(async (em) => {
       const existing = await em.getRepository(KpiPeriod).findOne({ where: { code: input.code } });
       if (existing) throw conflict(KPI_ERROR_CODES.PERIOD_NOT_FOUND, 'KPI period code already exists.');
@@ -76,7 +81,8 @@ export class KpiService {
           startDate,
           endDate,
           status: 'draft',
-          ruleVersion: KPI_RULE_VERSION_V1,
+          ruleVersion: policy ? KPI_TARGET_RULE : KPI_RULE_VERSION_V1,
+          targetPolicyJson: policy ? JSON.stringify(policy.data) : null,
           createdById: ctx.actorId ?? null,
         }),
       );
@@ -384,12 +390,33 @@ export class KpiService {
   }
 
   /** Deterministic components for ONE user over the period window. */
-  private async computeOutcomeForUser(userId: string, period: KpiPeriod): Promise<KpiV1Outcome> {
+  private async computeOutcomeForUser(userId: string, period: KpiPeriod): Promise<KpiV1Outcome | KpiTargetOutcome> {
     const performance = await this.performanceService.ownMetrics(userId, {
       from: period.startDate.toISOString(),
       to: period.endDate.toISOString(),
     });
     const metrics = performance.metrics;
+    if (period.ruleVersion === KPI_TARGET_RULE) {
+      const policy = kpiTargetPolicy.parse(JSON.parse(period.targetPolicyJson ?? 'null'));
+      const scores: { code: string; actual: number; assigned: number }[] = await this.dataSource.query(`
+        SELECT CASE WHEN c.code='english' THEN 'english' ELSE 'soft_skills' END code,
+          SUM(es.score) actual,SUM(c.maxScore) assigned
+        FROM evaluations e JOIN evaluation_scores es ON es.evaluationId=e.id
+        JOIN evaluation_criteria c ON c.id=es.criterionId
+        WHERE e.internId=@0 AND e.status='finalized' AND e.finalizedAt>=@1 AND e.finalizedAt<@2
+          AND c.code IN ('communication_teamwork','soft_skills','soft-skill','soft_skill','soft-skills','english')
+        GROUP BY CASE WHEN c.code='english' THEN 'english' ELSE 'soft_skills' END`,
+        [userId,period.startDate,period.endDate]);
+      const points = (code: string) => {
+        const row = scores.find(item => item.code===code);
+        return { actual: Number(row?.actual ?? 0), assigned: Number(row?.assigned ?? 0), unit: 'điểm' };
+      };
+      return calculateKpiTargets(policy, {
+        technical: { actual: metrics.completedTaskCount, assigned: metrics.totalTaskCount, unit: 'việc' },
+        soft_skills: points('soft_skills'),
+        english: points('english'),
+      });
+    }
     // kpi-v1 mapping (spec 24): delivery = SP rate ?? task rate; quality =
     // average finalized evaluation; timeliness = on-time rate. An
     // unavailable source is null — never zero (spec 25).
@@ -401,7 +428,7 @@ export class KpiService {
   }
 
   /** Upsert ONE user's snapshot: result + replace provenance rows. */
-  private async persistResult(period: KpiPeriod, userId: string, outcome: KpiV1Outcome, actorId: string | null): Promise<void> {
+  private async persistResult(period: KpiPeriod, userId: string, outcome: KpiV1Outcome | KpiTargetOutcome, actorId: string | null): Promise<void> {
     await this.dataSource.transaction(async (em) => {
       const repo = em.getRepository(KpiResult);
       let result = await repo.findOne({ where: { periodId: period.id, userId } });
@@ -437,7 +464,11 @@ export class KpiService {
           effectiveWeight: component.effectiveWeight,
           sourceValue: component.sourceValue,
           weightedContribution: component.weightedContribution,
-          sourceJson: JSON.stringify({
+          sourceJson: JSON.stringify('evidence' in component && 'bonusFactor' in outcome ? {
+            formula: KPI_TARGET_RULE, ...component.evidence,
+            bonusFactor: outcome.bonusFactor, penaltyFactor: outcome.penaltyFactor,
+            bonusRate: outcome.bonusRate, penaltyRate: outcome.penaltyRate,
+          } : {
             formula: 'kpi-v1',
             renormalizedOver: outcome.availableWeightSum,
             policy: 'missing components are excluded and weights renormalize — never zero-penalized (spec 25)',

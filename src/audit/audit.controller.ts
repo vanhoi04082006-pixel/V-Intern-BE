@@ -34,6 +34,7 @@ export class AuditController {
       pageSize: query.pageSize,
       actorId: query.actorId,
       action: query.action,
+      search: query.q,
       from: query.from ? new Date(query.from) : undefined,
       to: query.to ? new Date(query.to) : undefined,
     });
@@ -49,6 +50,7 @@ export class AuditController {
       pageSize: query.pageSize,
       actorId: query.actorId,
       module: query.module,
+      search: query.q,
     });
     return toPaginated(items, query.page, query.pageSize, total);
   }

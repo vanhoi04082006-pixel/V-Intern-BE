@@ -38,7 +38,7 @@ export class SessionWorkService {
       review.status aiStatus,TRY_CONVERT(float,JSON_VALUE(review.resultJson,'$.score')) aiScore,JSON_VALUE(review.resultJson,'$.summary') aiSummary
       FROM tasks t JOIN sprints sp ON sp.id=t.sprintId AND sp.projectId=t.projectId
       OUTER APPLY(SELECT TOP(1) s.id,s.status,s.prUrl,s.headSha,s.submittedAt,s.score,s.feedback FROM task_submissions s WHERE s.taskId=t.id ORDER BY s.submittedAt DESC,s.id DESC) sub
-      OUTER APPLY(SELECT TOP(1) r.status,r.resultJson FROM submission_code_reviews r WHERE r.submissionId=sub.id ORDER BY r.createdAt DESC,r.id DESC) review
+      OUTER APPLY(SELECT TOP(1) r.status,r.resultJson FROM submission_code_reviews r WHERE r.submissionId=sub.id AND r.headSha=sub.headSha ORDER BY r.createdAt DESC,r.id DESC) review
       WHERE sp.sessionId=@0 AND t.deletedAt IS NULL AND t.id IN (${page.items.map((_, i) => `@${i + 1}`).join(',')})`, [sessionId, ...page.items.map(t => t.id)]);
     const facts = new Map(rows.map(row => [row.taskId.toLowerCase(), row]));
     return { ...page, items: page.items.map(task => {

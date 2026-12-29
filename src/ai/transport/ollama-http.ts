@@ -8,11 +8,12 @@ import {AiEndpointDeniedError,AiProviderError} from '../ai-errors';
 import {ollamaNetwork,type OllamaResolver} from './ollama-network';
 
 type Init={method?:string;headers?:Record<string,string>;body?:string;signal:AbortSignal};
+const ollamaRoutes = { GET: ['/api/tags','/api/ps'], POST: ['/api/show','/api/generate'] };
 /** Exact-origin, connection-time DNS validation; no redirects, proxy or cookie jar. */
-export function createOllamaHttp(endpoint:string,networks:unknown=[],resolver?:OllamaResolver){
+export function createOllamaHttp(endpoint:string,networks:unknown=[],resolver?:OllamaResolver,routes:Readonly<Record<string,readonly string[]>>=ollamaRoutes){
  const boundary=ollamaNetwork(endpoint,networks,resolver);
  return (url:string,init:Init):Promise<Pick<Response,'status'|'ok'|'headers'|'body'>>=>{
-  const target=new URL(url),method=init.method??'GET',allowed=method==='GET'?['/api/tags','/api/ps']:method==='POST'?['/api/show','/api/generate']:[];
+  const target=new URL(url),method=init.method??'GET',allowed=routes[method]??[];
   if(target.origin!==boundary.origin||target.username||target.password||target.search||target.hash||!allowed.includes(target.pathname))return Promise.reject(new AiEndpointDeniedError('Invalid Ollama transport route.'));
   if(process.env.NODE_TLS_REJECT_UNAUTHORIZED==='0')return Promise.reject(new AiEndpointDeniedError('Ollama TLS verification must remain enabled.'));
   if(init.body!==undefined&&Buffer.byteLength(init.body,'utf8')>AI_REQUEST_BYTES)return Promise.reject(new AiEndpointDeniedError('AI request exceeds its payload limit.'));

@@ -17,6 +17,7 @@ export const AI_PROMPT_REGISTRY:readonly PromptDescriptor[]=Object.freeze([
  prompt('performance-advice','performance-recommendation-v2','recommendation','ai/recommendations/recommendations-prompt.ts',['deterministic metrics'],'advisory recommendations'),
  prompt('replacement-advice','replacement-advice-v1','replacement-advice','participation/replacement-advice.service.ts',['eligible candidates','incident evidence'],'allowed candidate or null'),
  prompt('instructor-assistance','evaluation-assistance-v2','evaluation-assistance','ai/evaluation-assistance/evaluation-assistance-prompt.ts',['criteria','own intern metrics'],'draft criterion suggestions'),
+ prompt('report-suggestions','report-suggestion-v1','report-suggestions','reports/report-suggestions.ts',['audience','allowed indicator titles'],'short report outlines without personal data or counts'),
  prompt('business-decision','business-{agentId}-v1','agent.business.decision','agents/definitions/business-agents.ts',['task hint','scoped observations'],'tool/final with bounded query'),
  prompt('knowledge-decision','knowledge-assistant-v1','agent.knowledge-assistant','agents/definitions/knowledge-assistant.definition.ts',['question','authorized observations'],'strict flat decision and allowed citations'),
  prompt('domain-repair','{domainPromptVersion}-repair1','schema-repair','ai/schema-repair.ts',['original authorized context','bounded validation feedback'],'same original domain schema'),

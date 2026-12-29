@@ -18,7 +18,7 @@ export class KpiMetricResult {
   kpiResultId!: string;
 
   @Column({ type: 'nvarchar', length: 16, name: 'metricCode' })
-  metricCode!: 'delivery' | 'quality' | 'timeliness';
+  metricCode!: 'delivery' | 'quality' | 'timeliness' | 'technical' | 'soft_skills' | 'english';
 
   @Column({ type: 'decimal', precision: 5, scale: 2, name: 'configuredWeight' })
   configuredWeight!: number;

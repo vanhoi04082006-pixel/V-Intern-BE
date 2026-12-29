@@ -1,46 +1,20 @@
-import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Patch, Post, Req, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
-import { IsBoolean } from 'class-validator';
-import type { Request } from 'express';
+import { Controller, Get, Header, Param, ParseUUIDPipe, Post, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/permissions.decorator';
 import { INTERVIEW_VIDEO_BYTES, InterviewVideoService } from './interview-video.service';
 import { SpeechMediaBudgetGuard, SpeechMediaKind } from './speech/speech-media-budget.guard';
 import { InterviewConversationService } from './interview-conversation.service';
-import { clientIp, userAgent } from '../common/types/request-info';
-import { INTERVIEW_FRAMING_SETTING, SettingsService } from '../settings/settings.service';
-
-class MeetingFramingDto {
-  @IsBoolean()
-  requireVisibleHands!: boolean;
-}
 
 @Controller('recruitment')
 export class InterviewVideoController {
-  constructor(private readonly video: InterviewVideoService, private readonly conversations: InterviewConversationService,
-    private readonly settings: SettingsService) {}
+  constructor(private readonly video: InterviewVideoService, private readonly conversations: InterviewConversationService) {}
 
   @Get('me/interview-video-policy')
   @Header('Cache-Control', 'no-store')
   @RequirePermissions('recruitment.view.own')
-  async policy() {
-    return { enabled: this.video.enabled(), retentionDays: 7, ...await this.framingPolicy() };
-  }
-
-  @Get('meeting-observation-policy')
-  @Header('Cache-Control', 'no-store')
-  @RequirePermissions('settings.read')
-  async framingPolicy() {
-    return { requireVisibleHands: await this.settings.get(INTERVIEW_FRAMING_SETTING) === 'true' };
-  }
-
-  @Patch('meeting-observation-policy')
-  @Header('Cache-Control', 'no-store')
-  @RequirePermissions('settings.update')
-  async updateFraming(@CurrentUser('userId') actorId: string, @Body() dto: MeetingFramingDto, @Req() req: Request) {
-    await this.settings.upsert({ key: INTERVIEW_FRAMING_SETTING, value: String(dto.requireVisibleHands) },
-      { actorId, ip: clientIp(req), userAgent: userAgent(req) });
-    return { requireVisibleHands: dto.requireVisibleHands };
+  policy() {
+    return { enabled: this.video.enabled(), retentionDays: 7 };
   }
 
   @Post('me/interviews/:sessionId/video/:segmentId')

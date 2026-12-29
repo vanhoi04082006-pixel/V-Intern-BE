@@ -59,6 +59,13 @@ import { TrackInterviewMeetingSignals1797309900000 } from './migrations/17973099
 import { RegisterInterviewEvaluationRecovery1797313000000 } from './migrations/1797313000000-RegisterInterviewEvaluationRecovery';
 import { TrackMeetingDisplaySignals1797321600000 } from './migrations/1797321600000-TrackMeetingDisplaySignals';
 import { StoreInterviewVideoSegments1797321700000 } from './migrations/1797321700000-StoreInterviewVideoSegments';
+import { SnapshotKpiTargetPolicy1797321800000 } from './migrations/1797321800000-SnapshotKpiTargetPolicy';
+import { RecordWorkspaceGuide1797321900000 } from './migrations/1797321900000-RecordWorkspaceGuide';
+import { ExpandOrientationQuestions1797322000000 } from './migrations/1797322000000-ExpandOrientationQuestions';
+import { RefreshGraduateQuestions1797322100000 } from './migrations/1797322100000-RefreshGraduateQuestions';
+import { RefreshRemainingInterviewQuestions1797322200000 } from './migrations/1797322200000-RefreshRemainingInterviewQuestions';
+import { SessionProductHandover1797322300000 } from './migrations/1797322300000-SessionProductHandover';
+import { UpgradeLearningDeliveryGuides1797322400000 } from './migrations/1797322400000-UpgradeLearningDeliveryGuides';
 import { databaseConfig } from '../config/configuration';
 import { databasePool } from '../config/database-pool';
 import { AddQuestionVersions1762204800000 } from './migrations/1762204800000-AddQuestionVersions';
@@ -179,5 +186,12 @@ export default new DataSource({
     RegisterInterviewEvaluationRecovery1797313000000,
     TrackMeetingDisplaySignals1797321600000,
     StoreInterviewVideoSegments1797321700000,
+    SnapshotKpiTargetPolicy1797321800000,
+    RecordWorkspaceGuide1797321900000,
+    ExpandOrientationQuestions1797322000000,
+    RefreshGraduateQuestions1797322100000,
+    RefreshRemainingInterviewQuestions1797322200000,
+    SessionProductHandover1797322300000,
+    UpgradeLearningDeliveryGuides1797322400000,
   ],
 });
