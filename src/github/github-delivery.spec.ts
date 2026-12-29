@@ -39,8 +39,8 @@ function fixture(options: { changedHead?: boolean; mergeable?: boolean; merged?:
 it('shows merge conflicts and identifies a newly pushed, unreviewed commit', async () => {
   const blocked = fixture({ merged: false, mergeable: false });
   expect((await blocked.service.delivery(session, actor)).pullRequests[0]?.state).toBe('conflict');
-  const updated = fixture({ changedHead: true });
-  expect((await updated.service.delivery(session, actor)).pullRequests[0]?.state).toBe('updated');
+  const updated = fixture({ changedHead: true, merged: false, mergeable: false });
+  expect((await updated.service.delivery(session, actor)).pullRequests[0]).toMatchObject({ state: 'updated', conflicts: true });
 });
 
 it('rejects a release whose merged result is missing from the current branch', async () => {

@@ -198,9 +198,11 @@ export class GithubRepositoriesService {
     for (const task of visible) {
       let state: MergeState = 'no-pull-request';
       let checks: CheckState = 'none';
+      let conflicts = false;
       if (Number.isSafeInteger(task.pullNumber) && task.pullNumber! > 0 && String(task.repositoryId) === String(repository.repoId)) {
         try {
           const pull = await this.client.call<{ state: string; merged: boolean; mergeable: boolean | null; merge_commit_sha: string | null; base: { ref: string }; head: { sha: string } }>(`${base}/pulls/${task.pullNumber}`, token);
+          conflicts = pull.base.ref === branchName && pull.state === 'open' && pull.mergeable === false;
           if (pull.base.ref !== branchName) state = 'different-branch';
           else if (pull.head.sha.toLowerCase() !== task.headSha?.toLowerCase()) state = 'updated';
           else if (pull.merged && pull.merge_commit_sha && shaPattern.test(pull.merge_commit_sha)) {
@@ -218,7 +220,7 @@ export class GithubRepositoriesService {
           state = 'unavailable';
         }
       }
-      pullRequests.push({ taskId: task.id, code: task.code, title: task.title, assignee: task.assignee, state, checks,
+      pullRequests.push({ taskId: task.id, code: task.code, title: task.title, assignee: task.assignee, state, checks, conflicts,
         number: task.pullNumber, url: task.pullNumber && state !== 'no-pull-request' ? `https://github.com/${encodeURIComponent(repository.ownerLogin)}/${encodeURIComponent(repository.repoName)}/pull/${task.pullNumber}` : null });
     }
     const integrationChecks = await this.commitChecks(base, branch.commit.sha, token);
