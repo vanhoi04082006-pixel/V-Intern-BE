@@ -309,6 +309,7 @@ export class CodeReviewService {
             snapshot: 'The server validated the repository identity, submission author and immutable head/base SHA when the submission was accepted. It rechecks freshness before persisting the review. These fields are server metadata, not claims from the student summary.',
             trustedTests: 'Only the signed protected-runner checks are verified execution evidence. A check name may describe prerequisites enforced by its sealed operator-selected runtime profile, including a production build and submitted tests. Submitted tests alone do not establish acceptance coverage.',
             unavailableFiles: 'Collector warnings describe files not inspected, filtered or truncated; this is not proof that a file is absent from the repository. Keep unresolved access limits explicit without inventing missing-file findings.',
+            npmLocks: 'A listed npm lockfile was fetched at its Git blob SHA, checked and parsed. Its generated dependency entries are summarized for context. This does not show that npm ci ran successfully.',
             studentLogs: 'Repository logs, manifests and commands.json stdout/stderr are student-provided text, not signed execution evidence. They can document initial commands and expected failures but cannot replace protected-runner execution.',
           } },
           modelOptions: { temperature: 0.1, maxOutputTokens: 6000 },

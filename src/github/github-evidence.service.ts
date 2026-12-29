@@ -44,6 +44,13 @@ export interface EvidenceFile {
   patch: string;
   lineCount: number;
 }
+interface NpmLockEvidence {
+  path: string;
+  sha: string;
+  size: number;
+  version: number;
+  entries: number;
+}
 export interface CodeEvidence {
   headSha: string;
   baseSha: string;
@@ -51,10 +58,12 @@ export interface CodeEvidence {
   complete: boolean;
   warnings: string[];
   checks: unknown[];
+  npmLocks?: NpmLockEvidence[];
 }
 const SHA = /^[a-f0-9]{40}$/i;
 const pathPart = encodeURIComponent;
 const MAX_FILES = 20;
+const MAX_NPM_LOCK_BYTES = 512_000;
 
 @Injectable()
 export class GithubEvidenceService {
@@ -244,6 +253,7 @@ export class GithubEvidenceService {
       );
     const [headOwner, headName] = headRepo.split("/");
     const files: EvidenceFile[] = [];
+    const npmLocks: NpmLockEvidence[] = [];
     let totalBytes = 0;
     const candidates = Array.isArray(remoteFiles)
       ? remoteFiles.slice(0, MAX_FILES)
@@ -252,7 +262,7 @@ export class GithubEvidenceService {
       const results = await Promise.all(
         candidates
           .slice(offset, offset + 4)
-          .map(async (file): Promise<EvidenceFile | null> => {
+          .map(async (file): Promise<EvidenceFile | NpmLockEvidence | null> => {
             if (
               typeof file.filename !== "string" ||
               !SHA.test(file.sha) ||
@@ -284,6 +294,7 @@ export class GithubEvidenceService {
               return null;
             }
             try {
+              const npmLock = /(?:^|\/)package-lock\.json$/.test(file.filename);
               const blobRepo =
                 file.status === "removed"
                   ? path
@@ -295,7 +306,7 @@ export class GithubEvidenceService {
               }>(`${blobRepo}/git/blobs/${file.sha}`, token);
               if (
                 blob.encoding !== "base64" ||
-                blob.size > 30000 ||
+                blob.size > (npmLock ? MAX_NPM_LOCK_BYTES : 30000) ||
                 typeof blob.content !== "string"
               ) {
                 warnings.push(
@@ -320,6 +331,11 @@ export class GithubEvidenceService {
                 );
                 return null;
               }
+              if (npmLock) {
+                const lock = npmLockMetadata(content, file, blob.size);
+                if (!lock) warnings.push(`Không xác minh được định dạng lockfile: ${file.filename}`);
+                return lock;
+              }
               if (!file.patch || file.patch.length > 30000)
                 warnings.push(`Diff thiếu hoặc quá lớn: ${file.filename}`);
               return {
@@ -335,12 +351,16 @@ export class GithubEvidenceService {
             }
           }),
       );
-      for (const file of results)
-        if (file) {
-          totalBytes += Buffer.byteLength(file.content);
-          if (totalBytes <= 150000) files.push(file);
-          else warnings.push("Tổng source vượt giới hạn ngữ cảnh.");
+      for (const file of results) {
+        if (!file) continue;
+        if ('entries' in file) {
+          npmLocks.push(file);
+          continue;
         }
+        totalBytes += Buffer.byteLength(file.content);
+        if (totalBytes <= 150000) files.push(file);
+        else warnings.push("Tổng source vượt giới hạn ngữ cảnh.");
+      }
     }
     if (!files.length)
       warnings.push("Không thu được source code có thể đánh giá.");
@@ -371,6 +391,7 @@ export class GithubEvidenceService {
       complete: warnings.length === 0,
       warnings: [...new Set(warnings)],
       checks,
+      ...(npmLocks.length > 0 && { npmLocks }),
     };
   }
   evidenceSummary(e: CodeEvidence) {
@@ -383,6 +404,17 @@ export class GithubEvidenceService {
       })),
     };
   }
+}
+
+function npmLockMetadata(content: string, file: RemoteFile, size: number): NpmLockEvidence | null {
+  let parsed: unknown;
+  try { parsed = JSON.parse(content); } catch { return null; }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const { lockfileVersion, packages, dependencies } = parsed as Record<string, unknown>;
+  if (typeof lockfileVersion !== 'number' || ![1, 2, 3].includes(lockfileVersion)) return null;
+  const entries = lockfileVersion === 1 ? dependencies : packages;
+  if (!entries || typeof entries !== 'object' || Array.isArray(entries)) return null;
+  return { path: file.filename, sha: file.sha, size, version: lockfileVersion, entries: Object.keys(entries).length };
 }
 
 function likelyCredential(text: string): boolean {

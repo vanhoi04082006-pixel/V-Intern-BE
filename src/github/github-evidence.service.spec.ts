@@ -88,6 +88,28 @@ describe("GitHub submission evidence boundaries", () => {
     const evidence = await service.collect('task', snapshot);
     expect(evidence).toMatchObject({ complete: true, files: [{ path: filename, sha: blobSha, content: 'export const answer = 42;\n' }] });
   });
+  it('summarizes a large, generated npm lock independently of the bounded source code', async () => {
+    const lockSha = '1'.repeat(40);
+    const source = { filename: 'src/index.ts', sha: blobSha, status: 'added', patch: '+export const answer = 42;' };
+    const lock = { filename: 'package-lock.json', sha: lockSha, status: 'added' };
+    const fallback = remote(source);
+    const packages = Object.fromEntries(Array.from({ length: 700 }, (_, index) => [
+      `node_modules/example-${index}`, { version: '1.0.0', license: 'MIT' },
+    ]));
+    const text = JSON.stringify({ lockfileVersion: 3, packages });
+    const size = Buffer.byteLength(text);
+    expect(size).toBeGreaterThan(30000);
+    const service = serviceWith(async path => {
+      if (path.includes('/compare/')) return { files: [lock, source] };
+      if (path.endsWith(`/git/blobs/${lockSha}`)) return { encoding: 'base64', size, content: Buffer.from(text).toString('base64') };
+      return fallback(path);
+    });
+    const evidence = await service.collect('task', snapshot);
+    expect(evidence.complete).toBe(true);
+    expect(evidence.files.map(file => file.path)).toEqual(['src/index.ts']);
+    expect(evidence.npmLocks).toEqual([{ path: lock.filename, sha: lockSha, size, version: 3, entries: 700 }]);
+    expect(JSON.stringify(evidence)).not.toContain('node_modules/example-');
+  });
   it.each(['evidence/read-contract/demo.log', 'evidence/read-contract/acceptance.log'])('collects bounded coursework logs as untrusted text evidence: %s', async filename => {
     const service = serviceWith(remote({ filename, sha: blobSha, status: 'added', patch: '+measured initial output' }));
     const evidence = await service.collect('task', snapshot);
