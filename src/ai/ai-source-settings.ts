@@ -88,7 +88,7 @@ export async function saveAiSourceSettings(db: DataSource, config: ConfigService
   const parsed = inputSchema.safeParse(body);
   if (!parsed.success) throw new BadRequestException('Cấu hình nguồn AI chưa hợp lệ.');
   const input = parsed.data;
-  const managedCloud = ['gemini', 'openai', 'compatible'].includes(input.provider);
+  const managedCloud = ['shopaikey', 'gemini', 'openai', 'compatible'].includes(input.provider);
   if (managedCloud && !cloudAllowed(config)) throw new BadRequestException('Máy chủ đang giới hạn AI chạy tại chỗ.');
   if (config.get('AI_PROVIDER') === 'mock') throw new BadRequestException('Phiên bản kiểm thử không cho đổi nguồn AI.');
   if (managedCloud && input.provider !== 'shopaikey' && !input.model) throw new BadRequestException('Nhập mã mô hình AI.');
