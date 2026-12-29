@@ -10,7 +10,7 @@ import { ollamaNetwork } from './transport/ollama-network';
 import type { AiFetchLike } from './ai-provider.interface';
 
 const setting = 'ai.source.selection';
-const provider = z.enum(['deployment', 'ollama', 'gemini', 'openai', 'compatible']);
+const provider = z.enum(['deployment', 'ollama', 'shopaikey', 'gemini', 'openai', 'compatible']);
 const model = z.string().max(100).regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/).refine(value => !/^sk-/i.test(value));
 const fields = z.object({
   version: z.number().int().min(0).max(2_147_483_646),
@@ -68,7 +68,8 @@ const encryptKey = (config: ConfigService) => config.get<string>('AI_SOURCE_ENCR
 const encryptionReady = (config: ConfigService) => Buffer.from(encryptKey(config), 'base64').length === 32;
 const configuredCredential = (source: Source, config: ConfigService) => source.provider === 'gemini'
   ? (config.get('AI_SOURCE_ENV_GEMINI_KEY') ?? config.get<string>('AI_API_KEY', ''))
-  : source.provider === 'openai' ? config.get<string>('OPENAI_API_KEY', '') : '';
+  : source.provider === 'openai' ? config.get<string>('OPENAI_API_KEY', '')
+    : source.provider === 'shopaikey' ? config.get<string>('SHOPAIKEY_API_KEY', '') : '';
 
 export async function getAiSourceSettings(db: DataSource, config: ConfigService) {
   const stored = await readSource(db).catch(() => null);
@@ -90,7 +91,7 @@ export async function saveAiSourceSettings(db: DataSource, config: ConfigService
   const managedCloud = ['gemini', 'openai', 'compatible'].includes(input.provider);
   if (managedCloud && !cloudAllowed(config)) throw new BadRequestException('Máy chủ đang giới hạn AI chạy tại chỗ.');
   if (config.get('AI_PROVIDER') === 'mock') throw new BadRequestException('Phiên bản kiểm thử không cho đổi nguồn AI.');
-  if (managedCloud && !input.model) throw new BadRequestException('Nhập mã mô hình AI.');
+  if (managedCloud && input.provider !== 'shopaikey' && !input.model) throw new BadRequestException('Nhập mã mô hình AI.');
   if (input.provider === 'gemini' && !/^gemini[a-z0-9._-]{1,100}$/.test(input.model ?? '')) throw new BadRequestException('Nhập mã mô hình Gemini.');
   if (input.provider === 'compatible') compatibleConnection(config, input.connection ?? '');
   if (input.provider === 'ollama') {
@@ -103,7 +104,7 @@ export async function saveAiSourceSettings(db: DataSource, config: ConfigService
     const current = await readSource(em, true);
     if (input.version !== current.version) throw new ConflictException('Cấu hình đã đổi. Tải lại trang trước khi lưu.');
     const next: Source = { provider: input.provider, version: current.version + 1,
-      ...(managedCloud && { model: input.model }), ...(input.provider === 'compatible' && { connection: input.connection }) };
+      ...(managedCloud && input.provider !== 'shopaikey' && { model: input.model }), ...(input.provider === 'compatible' && { connection: input.connection }) };
     const credentials = { ...current.credentials };
     if (input.apiKey) credentials[credentialId(next)] = sealToken(input.apiKey, encryptKey(config), keyContext(next));
     if (managedCloud && !credentials[credentialId(next)] && !configuredCredential(next, config)) throw new BadRequestException('Chưa có khóa truy cập cho dịch vụ đã chọn.');
@@ -126,7 +127,7 @@ export async function applyAiSourceSettings(db: DataSource, config: ConfigServic
     if (source.provider !== 'ollama' && !cloudAllowed(config)) throw new Error('Cloud services are disabled.');
     const sealedKey = source.credentials?.[credentialId(source)];
     const apiKey = sealedKey ? openToken(sealedKey, encryptKey(config), keyContext(source)) : configuredCredential(source, config);
-    if (source.provider !== 'ollama' && (!source.model || !apiKey)) throw new Error('AI service needs its model and key.');
+    if (source.provider !== 'ollama' && (!apiKey || (source.provider !== 'shopaikey' && !source.model))) throw new Error('AI service needs its model and key.');
     const connection = source.provider === 'compatible' ? compatibleConnection(config, source.connection ?? '') : undefined;
     config.set('AI_SOURCE_ENV_GEMINI_KEY', config.get<string>('AI_API_KEY', ''));
     config.set('AI_PROVIDER', source.provider);

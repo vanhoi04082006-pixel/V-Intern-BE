@@ -38,4 +38,16 @@ describe('environment-independent provider selection',()=>{
   await expect(resolveProvider(config, db)).resolves.toBeNull();
   expect(config.get('AI_SOURCE_CONFIGURATION_ERROR')).toBe(true);
  });
+ it('uses the saved ShopAIKey credential and retains the deployment model routes', async () => {
+  const secret = Buffer.alloc(32, 2).toString('base64');
+  const stored = { provider: 'shopaikey', version: 3, credentials: {
+    shopaikey: sealToken('synthetic-replacement', secret, 'vintern:ai-source:shopaikey:'),
+  } };
+  const config = new ConfigService({ AI_PROVIDER: 'shopaikey', AI_SOURCE_ENCRYPTION_KEY: secret,
+    SHOPAIKEY_API_KEY: 'synthetic-original', SHOPAIKEY_ANALYSIS_MODEL: 'gpt-5.4-mini', SHOPAIKEY_BUDGET_MICROCREDITS: '1000000' });
+  const db = { isInitialized: true, query: jest.fn().mockResolvedValue([{ value: JSON.stringify(stored) }]) } as unknown as DataSource;
+  await expect(resolveProvider(config, db)).resolves.toMatchObject({ name: 'shopaikey' });
+  expect(config.get('SHOPAIKEY_API_KEY')).toBe('synthetic-replacement');
+  expect(config.get('SHOPAIKEY_ANALYSIS_MODEL')).toBe('gpt-5.4-mini');
+ });
 });

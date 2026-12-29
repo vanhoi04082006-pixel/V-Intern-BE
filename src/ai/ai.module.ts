@@ -57,6 +57,7 @@ export async function resolveProvider(cs: ConfigService, db: DataSource): Promis
     cs.set('AI_API_KEY', selected.apiKey);
     cs.set('AI_MODEL', selected.source.model);
   }
+  if (selected?.source.provider === 'shopaikey') cs.set('SHOPAIKEY_API_KEY', selected.apiKey);
   const code = (cs.get<string>('AI_PROVIDER') ?? '').trim().toLowerCase();
   if (cs.get<string>('AI_LOCAL_ONLY') === 'true' && code && !['ollama','mock'].includes(code)) throw Error('AI_LOCAL_ONLY forbids cloud providers.');
   if (!code) return null;
