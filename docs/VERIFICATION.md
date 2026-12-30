@@ -2,6 +2,13 @@
 
 Trang này là **chỉ mục bằng chứng hiện hành**. Số liệu lịch sử nằm trong [`reports/`](reports/) và [`archive/`](archive/); không sửa chúng để khớp hiện tại.
 
+## Bổ sung — 30/12/2026: bảng công việc và nhiệm vụ phụ thuộc
+
+- `GET /tasks?mine=true&reviewStage=all` tiếp tục lọc quyền trước phân trang; mỗi nhiệm vụ có thêm `workflow.editable` và `workflow.blockedBy` để giao diện giải thích phân công đã đóng và việc còn chờ. Metadata được tải một lần cho đúng trang đã được cấp quyền.
+- Không lọc mất nhiệm vụ đã hoàn thành của Sprint cũ. Trình duyệt đối chiếu tài khoản hiện có: 7 nhiệm vụ, 4 hoàn thành. Nút Bắt đầu và kéo thả trên hai nhiệm vụ tạm lưu thành công qua API; sau kiểm tra đã xóa hai nhiệm vụ tạm.
+- Typecheck, lint phần thay đổi và **64 kiểm thử** nhiệm vụ/phụ thuộc đạt. Không cần migration hoặc reset dữ liệu.
+- Dịch vụ AI thật vẫn trả `AI_PROVIDER_UNAVAILABLE`, kể cả khi gửi Mentor. Bài nhóm chưa có điểm chính thức; không bỏ điều kiện chấm để mở duyệt. Đây là phần chưa được nghiệm thu thành công.
+
 ## 1. Mốc hiện hành — 02/11/2026
 
 | Hạng mục | Kết quả | Ghi chú |

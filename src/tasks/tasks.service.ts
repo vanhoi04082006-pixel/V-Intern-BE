@@ -82,6 +82,7 @@ export interface TaskResponse {
   sprint?: { id: string; code: string; name: string; status: string };
   repository?: { status: string; fullName: string } | null;
   assignee?: { id: string; displayName: string; email: string };
+  workflow?: { editable: boolean; blockedBy: string[] };
   review?: { sessionName: string | null; studentName: string | null; submissionStatus: string | null; evaluationStatus: string | null; submittedAt: Date | null };
 }
 
@@ -311,9 +312,16 @@ export class TasksService {
   /** Enrich only this already authorized page; never fetch GitHub per card. */
   private async listDelivery(tasks: Task[], includeReview: boolean): Promise<TaskResponse[]> {
     if (!tasks.length) return [];
-    const rows: Array<{ taskId: string; sprintId: string | null; sprintCode: string; sprintName: string; sprintStatus: string; repositoryStatus: string | null; ownerLogin: string; repoName: string } & NonNullable<TaskResponse['review']>> = await this.dataSource.query(
+    const rows: Array<{ taskId: string; sprintId: string | null; sprintCode: string; sprintName: string; sprintStatus: string; repositoryStatus: string | null; ownerLogin: string; repoName: string; editable?: number; blockersJson?: string } & NonNullable<TaskResponse['review']>> = await this.dataSource.query(
       `SELECT t.id AS taskId,sp.id AS sprintId,sp.code AS sprintCode,sp.name AS sprintName,sp.status AS sprintStatus,
-        r.status AS repositoryStatus,r.ownerLogin,r.repoName
+        r.status AS repositoryStatus,r.ownerLogin,r.repoName,
+        CASE WHEN (sp.id IS NULL OR sp.status='active') AND EXISTS(SELECT 1 FROM assignments a
+          WHERE a.projectId=t.projectId AND a.internId=t.assigneeId AND a.status='active'
+          AND (sp.sessionId IS NULL OR a.sessionId=sp.sessionId)) THEN 1 ELSE 0 END editable,
+        (SELECT COALESCE(prior.code,'Nhiệm vụ cần được kiểm tra lại') code FROM task_specs spec
+          CROSS APPLY OPENJSON(CASE WHEN ISJSON(spec.specJson)=1 THEN spec.specJson ELSE '{}' END,'$.dependencies') WITH(taskId nvarchar(128) '$.taskId') dep
+          LEFT JOIN tasks prior ON LEN(dep.taskId)=36 AND prior.id=TRY_CONVERT(uniqueidentifier,dep.taskId) AND prior.projectId=t.projectId AND prior.deletedAt IS NULL
+          WHERE spec.taskId=t.id AND (prior.id IS NULL OR prior.status<>'done') FOR JSON PATH) blockersJson
         ${includeReview ? ',ss.name sessionName,u.displayName studentName,submission.status submissionStatus,evaluation.status evaluationStatus,submission.submittedAt' : ''}
        FROM tasks t LEFT JOIN sprints sp ON sp.id=t.sprintId
        LEFT JOIN session_repositories r ON r.sessionId=sp.sessionId
@@ -329,6 +337,7 @@ export class TasksService {
         ...toTaskResponse(task),
         ...(row?.sprintId ? { sprint: { id: row.sprintId.toLowerCase(), code: row.sprintCode, name: row.sprintName, status: row.sprintStatus } } : {}),
         repository: row?.repositoryStatus ? { status: row.repositoryStatus, fullName: `${row.ownerLogin}/${row.repoName}` } : null,
+        ...(row?.editable !== undefined ? { workflow: { editable: Boolean(row.editable), blockedBy: row.blockersJson ? (JSON.parse(row.blockersJson) as Array<{ code: string }>).map(item => item.code) : [] } } : {}),
         ...(includeReview && row ? { review: { sessionName: row.sessionName, studentName: row.studentName,
           submissionStatus: row.submissionStatus, evaluationStatus: row.evaluationStatus, submittedAt: row.submittedAt } } : {}),
       };

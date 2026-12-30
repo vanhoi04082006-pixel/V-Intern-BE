@@ -300,6 +300,24 @@ describe('tasks.service — list scoping (spec 21/33)', () => {
     expect(h.dataSource.query).not.toHaveBeenCalled();
   });
 
+  it('returns dependency and assignment state for both current and historical tasks on the authorized page', async () => {
+    const h = buildHarness({ codes: ['tasks.view.own'] });
+    const qb = h.tasksRepo.createQueryBuilder();
+    qb.getManyAndCount.mockResolvedValue([[taskRow(), taskRow({ id: 'old-task', status: 'done', sprintId: 'old-sprint' })], 2]);
+    h.tasksRepo.createQueryBuilder.mockReturnValue(qb);
+    h.dataSource.query.mockResolvedValue([
+      { taskId: 'TASK-1', editable: 1, blockersJson: '[{"code":"VIN-99"}]' },
+      { taskId: 'OLD-TASK', editable: 0, blockersJson: '[]' },
+    ]);
+    const page = await h.service.list({ page: 1, pageSize: 50, mine: true, reviewStage: 'all' }, PRINCIPAL);
+    expect(page.items).toMatchObject([
+      { id: 'task-1', workflow: { editable: true, blockedBy: ['VIN-99'] } },
+      { id: 'old-task', status: 'done', workflow: { editable: false, blockedBy: [] } },
+    ]);
+    expect(h.dataSource.query.mock.calls[0][1]).toEqual(['task-1', 'old-task']);
+    expect(qb.andWhere).toHaveBeenCalledWith('t.assigneeId = :me', { me: PRINCIPAL.userId });
+  });
+
   it('broad caller (tasks.view) is NOT force-scoped; explicit assigneeId filter passes through', async () => {
     const h = buildHarness({ codes: ['tasks.view'] });
     await h.service.list({ page: 1, pageSize: 20, assigneeId: 'intern-2' } as never, PRINCIPAL);
